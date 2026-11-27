@@ -4,6 +4,35 @@ Notable changes to Artifact Use are documented here.
 
 ## Unreleased
 
+- A bar above the page replaces the floating buttons. Opening an artifact in
+  a browser now shows a slim bar (title, when it was published, **Comments**
+  with the open count, **Hand to your agent**, a menu; members also see the
+  version, who can open the page and **Share**) and runs the page in a frame
+  under it. Comments open in a column beside the page instead of over it, and
+  as a sheet on a phone. Nothing of ours is drawn on the artifact, so it no
+  longer covers a page's own corner buttons.
+  - Links stay the same. The tab's address and title follow the page inside
+    the frame, including client-side routes, so reloading or copying the
+    link lands where you were. Links that leave the artifact leave the frame.
+  - Agents, `curl` and `fetch()` still get the artifact's own HTML from the
+    same URL; only a browser tab gets the bar.
+  - Ctrl/Cmd+P and the menu's **Print** print the page, not the bar.
+  - New per-artifact setting `controls`: `bar` (default) or `dock`. Set it
+    on `PATCH /api/v1/artifacts/{key}`, at publish time, with
+    `artifact_manage set_access`, the CLI `gate` command, or **Page
+    controls** in the admin's artifact sheet. Migration
+    `0024_controls_mode.sql`.
+  - `dock` keeps the page as the whole tab, for full-screen apps and pages
+    that must not be framed. The three floating objects (the agent bubble,
+    the Share pill, the Comments launcher) are now one dock: it moves away
+    from the page's own fixed controls, can be dragged to any corner, and
+    tucks to a tab on the edge.
+  - A page that refuses to be framed is detected (it reloads the tab onto
+    itself) and served unframed with the dock for 30 minutes; set such an
+    artifact to `dock`.
+  - Needs live artifact HTML: per-artifact hosts or `ARTIFACT_SHARED_ORIGIN`.
+    Browsers that do not send `Sec-Fetch-Dest` get the page with the dock.
+  - The panel header no longer repeats Share and Admin; Admin is in the menu.
 - Share from the artifact: members of the publishing workspace get a
   **Share** button on the artifact itself (beside the Comments launcher and
   in the panel header). It opens a share sheet in a small window: copy the

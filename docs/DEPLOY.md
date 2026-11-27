@@ -321,6 +321,21 @@ OAuth-capable MCP clients should be configured with the MCP URL and will receive
 a protected-resource challenge that starts WorkOS/AuthKit login. Non-OAuth
 clients can pass a WorkOS bearer token in the `Authorization` header.
 
+## The bar above artifact pages
+
+Apply migration `0024_controls_mode.sql` before deploying a version that has
+it: it adds `artifacts.controls_mode` (`bar` by default), and the worker
+reads the column on every page view.
+
+After the deploy, a browser tab opening an artifact gets a bar and a frame
+instead of the page with floating buttons; the URL does not change. The bar
+needs artifact HTML to be live, so it applies with `ARTIFACT_HOST_SUFFIX` or
+`ARTIFACT_SHARED_ORIGIN = "true"` and not when neither is set. There is no
+deployment-wide switch: an artifact that should keep the whole tab is set to
+`dock` (admin sheet, API, or `artifact_manage set_access`). To put one back
+quickly from the database: `UPDATE artifacts SET controls_mode = 'dock' WHERE
+url_key = '<key>'`.
+
 ## Artifact browser isolation
 
 Before deploying the security update, apply migrations `0021_artifact_isolation.sql`, `0022_scoped_reviewer_names.sql`,

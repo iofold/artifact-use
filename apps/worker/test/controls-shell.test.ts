@@ -65,9 +65,8 @@ test("a browser tab gets the shell; the frame under it gets the page", async () 
   const shell = await top.text();
   assert.doesNotMatch(shell, /PRIVATE_ARTIFACT_BYTES/);
   // The frame starts on the address in the tab, query string included.
-  const frame = /<iframe id="au-frame" name="au-artifact"[^>]* src="([^"]*)"/.exec(
-    shell,
-  );
+  const frame =
+    /<iframe id="au-frame" name="au-artifact"[^>]* src="([^"]*)"/.exec(shell);
   assert.ok(frame, "the shell frames the page");
   assert.equal(
     frame[1]!.replace(/&amp;/g, "&").replace(/&quot;/g, '"'),
@@ -98,7 +97,11 @@ test("agents, curl and fetch() get the page, never the shell", async () => {
   const requests: Record<string, string>[] = [
     { Accept: "text/html" },
     {},
-    { Accept: "text/html", "Sec-Fetch-Mode": "cors", "Sec-Fetch-Dest": "empty" },
+    {
+      Accept: "text/html",
+      "Sec-Fetch-Mode": "cors",
+      "Sec-Fetch-Dest": "empty",
+    },
     { ...tab, Authorization: "Bearer not-a-real-token" },
   ];
   for (const headers of requests) {
@@ -237,9 +240,7 @@ test("a title cannot break out of the shell", async () => {
   const a = f.artifact("art_title", "org_other", "public");
   const LINE_SEPARATOR = String.fromCharCode(0x2028);
   const title = `</script><script>alert(1)</script><img src=x onerror=alert(2)>"'&${LINE_SEPARATOR}`;
-  f.raw
-    .prepare("UPDATE artifacts SET title = ? WHERE id = ?")
-    .run(title, a.id);
+  f.raw.prepare("UPDATE artifacts SET title = ? WHERE id = ?").run(title, a.id);
   const shell = await (
     await f.request(`/go/${a.url_key}/`, { headers: tab })
   ).text();
@@ -440,7 +441,10 @@ test("the two halves of the widget check who they are talking to", async () => {
   assert.match(source, /frame\.contentWindow\.postMessage\(m, frameOrigin\);/);
   assert.doesNotMatch(source, /postMessage\([^)]*,\s*"\*"\)/);
   // The address the frame reports must stay inside this artifact.
-  assert.match(source, /if \(!basePath \|\| path\.indexOf\(basePath\) !== 0\) return false;/);
+  assert.match(
+    source,
+    /if \(!basePath \|\| path\.indexOf\(basePath\) !== 0\) return false;/,
+  );
   // Keep the frame's name in step with the server.
   const shell = await readFile("apps/worker/src/shell.ts", "utf8");
   assert.match(shell, /export const FRAME_NAME = "au-artifact";/);

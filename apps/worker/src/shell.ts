@@ -10,12 +10,7 @@
 //
 // An artifact set to `dock` is never framed: it is served as it was before
 // the bar existed, with one floating control drawn on the page.
-import type {
-  Artifact,
-  ArtifactVersion,
-  ControlsMode,
-  Env,
-} from "./types";
+import type { Artifact, ArtifactVersion, ControlsMode, Env } from "./types";
 import { abuseMailto } from "./abuse";
 import { readCookie } from "./auth";
 import { isTrustedOrigin, sharedOriginArtifacts } from "./origins";
@@ -167,7 +162,7 @@ export function renderShell(
   // server, so one line carries it across (`#au=<id>` is the bar's own).
   const carryHash =
     '(function(){var f=document.getElementById("au-frame"),h=location.hash;' +
-    'if(h&&!/^#au=\\d+$/.test(h))f.src=location.pathname+location.search+h})()';
+    "if(h&&!/^#au=\\d+$/.test(h))f.src=location.pathname+location.search+h})()";
   const html =
     `<!doctype html><html lang="en"><head><meta charset="utf-8">` +
     `<meta name="viewport" content="width=device-width,initial-scale=1">` +

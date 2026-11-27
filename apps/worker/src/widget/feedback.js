@@ -1127,6 +1127,8 @@
     roots.forEach(function (c) {
       var item = el("div", "au-item" + (c.resolved_at ? " is-resolved" : ""));
       item.dataset.auId = c.id;
+      if (activeId !== null && String(c.id) === String(activeId))
+        item.classList.add("is-active");
       item.setAttribute("role", "listitem");
       item.appendChild(commentNode(c, false));
       item.appendChild(replyBox(c));
@@ -1758,7 +1760,11 @@
       return null;
     }
   }
+  // Remembered, so the highlight survives the list being redrawn (new
+  // comments, anchor health arriving from the frame).
+  var activeId = null;
   function setActiveItem(id) {
+    activeId = id;
     panel.querySelectorAll(".au-item").forEach(function (it) {
       it.classList.toggle("is-active", it.dataset.auId === String(id));
     });
@@ -2701,7 +2707,9 @@
     });
     mo.observe(document.documentElement, { childList: true });
     document.addEventListener("fullscreenchange", function () {
-      (document.fullscreenElement || document.documentElement).appendChild(host);
+      (document.fullscreenElement || document.documentElement).appendChild(
+        host,
+      );
       if (again) again();
     });
   }
@@ -2737,7 +2745,9 @@
         };
         menu.appendChild(share);
       }
-      menu.appendChild(menuItem("Hand to your agent", handToAgent, "is-narrow"));
+      menu.appendChild(
+        menuItem("Hand to your agent", handToAgent, "is-narrow"),
+      );
       menu.appendChild(
         menuItem("Copy link", function () {
           copyText(location.href);
@@ -2754,11 +2764,14 @@
         }),
       );
       menu.appendChild(
-        menuItem(dockTucked ? "Keep on screen" : "Tuck to the edge", function () {
-          dockTucked = !dockTucked;
-          saveDock();
-          placeDock();
-        }),
+        menuItem(
+          dockTucked ? "Keep on screen" : "Tuck to the edge",
+          function () {
+            dockTucked = !dockTucked;
+            saveDock();
+            placeDock();
+          },
+        ),
       );
     }
     if (adminUrl) {
@@ -2786,7 +2799,8 @@
       top = r.bottom + 6;
     if (top + h > innerHeight - 8) top = Math.max(8, r.top - h - 6);
     menu.style.left =
-      Math.min(Math.max(8, r.right - w), Math.max(8, innerWidth - w - 8)) + "px";
+      Math.min(Math.max(8, r.right - w), Math.max(8, innerWidth - w - 8)) +
+      "px";
     menu.style.top = top + "px";
     var items = menuItems();
     if (items[0]) items[0].focus();
@@ -3325,7 +3339,9 @@
       if (loads.length >= 5 && basePath) {
         sessionStorage.removeItem(loopKey);
         document.cookie =
-          "au_bare=1; Path=" + basePath + "; Max-Age=1800; Secure; SameSite=Lax";
+          "au_bare=1; Path=" +
+          basePath +
+          "; Max-Age=1800; Secure; SameSite=Lax";
         location.reload();
         return;
       }
