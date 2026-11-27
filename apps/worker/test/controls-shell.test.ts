@@ -297,7 +297,10 @@ test("a page that refuses frames can ask to be left unframed", async () => {
   assert.match(await top.text(), /PRIVATE_ARTIFACT_BYTES/);
   const source = await readFile("apps/worker/src/widget/feedback.js", "utf8");
   // The shell sets it for this artifact's path only, and only after a loop.
-  assert.match(source, /"au_bare=1; Path=" \+ basePath \+ "; Max-Age=1800/);
+  assert.match(
+    source,
+    /"au_bare=1; Path=" \+\s+basePath \+\s+"; Max-Age=1800; Secure; SameSite=Lax"/,
+  );
   assert.match(source, /loads\.length >= 5/);
 });
 

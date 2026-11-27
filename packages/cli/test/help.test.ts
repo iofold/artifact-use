@@ -64,7 +64,7 @@ test("help, --help, -h and no arguments print the human-readable usage", async (
     );
     assert.match(
       result.stdout,
-      /^ {2}gate\s+artifact {2}\[gate_level, allowlist, title, feedback\]$/m,
+      /^ {2}gate\s+artifact {2}\[gate_level, allowlist, title, feedback, controls\]$/m,
     );
     assert.match(
       result.stdout,
