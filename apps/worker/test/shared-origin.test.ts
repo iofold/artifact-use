@@ -30,8 +30,15 @@ test("asked for by name, an artifact runs at its existing link on the site origi
   const f = fixture();
   f.env.ARTIFACT_SHARED_ORIGIN = "true";
   const a = f.artifact("art_shared", "org_other", "public");
-  const page = await f.request(`/go/${a.url_key}/`, { headers: navigation });
-  assert.equal(page.status, 200, "served in place, not redirected");
+  // A tab gets the bar around a frame (controls-shell.test.ts); the frame
+  // loads the page itself from the same link, live and unsandboxed.
+  const tab = await f.request(`/go/${a.url_key}/`, { headers: navigation });
+  assert.equal(tab.status, 200, "served in place, not redirected");
+  assert.equal(tab.headers.get("X-Artifact-Shell"), a.current_version_id);
+  const page = await f.request(`/go/${a.url_key}/`, {
+    headers: { ...navigation, "Sec-Fetch-Dest": "iframe" },
+  });
+  assert.equal(page.status, 200);
   assert.equal(page.headers.get("Content-Security-Policy"), null);
   const html = await page.text();
   assert.match(html, /PRIVATE_ARTIFACT_BYTES/);

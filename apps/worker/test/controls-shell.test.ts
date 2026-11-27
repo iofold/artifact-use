@@ -1,0 +1,450 @@
+// Bar or dock. A browser tab opening a bar-mode page gets the shell (a bar and
+// a frame); the frame, agents and scripts get the page itself from the same
+// URL. A dock-mode artifact is never framed. See src/shell.ts.
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+import { issueAdminCsrfToken, viewerCookieName } from "../src/auth.ts";
+import { controlsMode } from "../src/shell.ts";
+import { nowSec } from "../src/util.ts";
+import { seenCookieName } from "../src/views.ts";
+import type { Artifact } from "../src/types.ts";
+import { bearer, fixture } from "./security-review/fixture.ts";
+
+const CHROME =
+  "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36";
+const tab = {
+  Accept: "text/html",
+  "Sec-Fetch-Mode": "navigate",
+  "Sec-Fetch-Dest": "document",
+};
+const framed = {
+  Accept: "text/html",
+  "Sec-Fetch-Mode": "navigate",
+  "Sec-Fetch-Dest": "iframe",
+  "Sec-Fetch-Site": "same-origin",
+};
+
+function shared() {
+  const f = fixture();
+  f.env.ARTIFACT_SHARED_ORIGIN = "true";
+  return f;
+}
+
+function config(html: string): Record<string, unknown> {
+  const found = /window\.__AU_FEEDBACK__=(\{.*?\});<\/script>/.exec(html);
+  assert.ok(found, "the widget is configured");
+  return JSON.parse(found[1]!) as Record<string, unknown>;
+}
+
+function dock(f: ReturnType<typeof fixture>, a: Artifact) {
+  f.raw
+    .prepare("UPDATE artifacts SET controls_mode = 'dock' WHERE id = ?")
+    .run(a.id);
+}
+
+test("a browser tab gets the shell; the frame under it gets the page", async () => {
+  const f = shared();
+  const a = f.artifact("art_bar", "org_other", "public");
+  const path = `/go/${a.url_key}/?tab=2&q=a%22b`;
+
+  const top = await f.request(path, { headers: tab });
+  assert.equal(top.status, 200);
+  assert.equal(top.headers.get("X-Artifact-Shell"), a.current_version_id);
+  assert.equal(
+    top.headers.get("X-Artifact-Version"),
+    null,
+    "the shell carries none of the artifact's bytes",
+  );
+  assert.equal(
+    top.headers.get("Content-Security-Policy"),
+    "frame-ancestors 'none'",
+  );
+  assert.equal(top.headers.get("X-Frame-Options"), "DENY");
+  assert.equal(top.headers.get("Cache-Control"), "private, no-store");
+  const shell = await top.text();
+  assert.doesNotMatch(shell, /PRIVATE_ARTIFACT_BYTES/);
+  // The frame starts on the address in the tab, query string included.
+  const frame = /<iframe id="au-frame" name="au-artifact"[^>]* src="([^"]*)"/.exec(
+    shell,
+  );
+  assert.ok(frame, "the shell frames the page");
+  assert.equal(
+    frame[1]!.replace(/&amp;/g, "&").replace(/&quot;/g, '"'),
+    `/go/${a.url_key}/?tab=2&q=a%22b`,
+  );
+  const host = config(shell);
+  assert.equal(host.mode, "host");
+  assert.equal(host.title, "Synthetic art_bar");
+  assert.equal(host.basePath, `/go/${a.url_key}/`);
+  assert.equal(typeof host.publishedAt, "number");
+
+  const inner = await f.request(path, { headers: framed });
+  assert.equal(inner.status, 200);
+  assert.equal(inner.headers.get("X-Artifact-Version"), a.current_version_id);
+  assert.equal(inner.headers.get("X-Artifact-Shell"), null);
+  assert.equal(inner.headers.get("Content-Security-Policy"), null);
+  assert.equal(inner.headers.get("X-Frame-Options"), null);
+  const page = await inner.text();
+  assert.match(page, /PRIVATE_ARTIFACT_BYTES/);
+  const pageConfig = config(page);
+  assert.equal(pageConfig.mode, undefined, "the page decides its own part");
+  assert.equal(pageConfig.basePath, `/go/${a.url_key}/`);
+});
+
+test("agents, curl and fetch() get the page, never the shell", async () => {
+  const f = shared();
+  const a = f.artifact("art_agents", "org_other", "public");
+  const requests: Record<string, string>[] = [
+    { Accept: "text/html" },
+    {},
+    { Accept: "text/html", "Sec-Fetch-Mode": "cors", "Sec-Fetch-Dest": "empty" },
+    { ...tab, Authorization: "Bearer not-a-real-token" },
+  ];
+  for (const headers of requests) {
+    const response = await f.request(`/go/${a.url_key}/`, { headers });
+    assert.equal(response.headers.get("X-Artifact-Shell"), null);
+    assert.match(await response.text(), /PRIVATE_ARTIFACT_BYTES/);
+  }
+  // Other files are themselves in a tab too.
+  const file = await f.request(`/go/${a.url_key}/private.txt`, {
+    headers: tab,
+  });
+  assert.equal(file.headers.get("X-Artifact-Shell"), null);
+  assert.equal(await file.text(), "PRIVATE_FILE_BYTES");
+  // HEAD describes the page.
+  const head = await f.request(`/go/${a.url_key}/`, {
+    method: "HEAD",
+    headers: tab,
+  });
+  assert.equal(head.headers.get("X-Artifact-Shell"), null);
+  assert.equal(head.headers.get("X-Artifact-Version"), a.current_version_id);
+});
+
+test("an artifact set to dock is never framed", async () => {
+  const f = shared();
+  const a = f.artifact("art_dock", "org_other", "public");
+  assert.equal(controlsMode(a), "bar", "bar is the default");
+  dock(f, a);
+  const top = await f.request(`/go/${a.url_key}/`, { headers: tab });
+  assert.equal(top.headers.get("X-Artifact-Shell"), null);
+  assert.equal(top.headers.get("Content-Security-Policy"), null);
+  const page = await top.text();
+  assert.match(page, /PRIVATE_ARTIFACT_BYTES/);
+  assert.doesNotMatch(page, /id="au-frame"/);
+  assert.equal(config(page).mode, undefined);
+  assert.equal(controlsMode({ controls_mode: "dock" }), "dock");
+  assert.equal(controlsMode({ controls_mode: "anything else" }), "bar");
+  assert.equal(controlsMode({}), "bar");
+});
+
+test("no shell where the page under it could not run", async () => {
+  // Neither per-artifact hosts nor the shared origin: artifact HTML is served
+  // inert and unframeable on the site origin, exactly as before.
+  const f = fixture();
+  const a = f.artifact("art_inert2", "org_other", "public");
+  const top = await f.request(`/go/${a.url_key}/`, { headers: tab });
+  assert.equal(top.headers.get("X-Artifact-Shell"), null);
+  assert.match(top.headers.get("Content-Security-Policy") || "", /sandbox/);
+  assert.match(await top.text(), /PRIVATE_ARTIFACT_BYTES/);
+});
+
+test("on a per-artifact host the shell and the page share that host", async () => {
+  const f = fixture();
+  f.env.ARTIFACT_HOST_SUFFIX = "pages.example";
+  const a = f.artifact("art_hosted", "org_other", "public");
+  const url = `https://a-hosted.pages.example/go/${a.url_key}/`;
+  const { default: worker } = await import("../src/index.ts");
+  const top = await worker.fetch(new Request(url, { headers: tab }), f.env);
+  assert.equal(top.status, 200);
+  assert.equal(top.headers.get("X-Artifact-Shell"), a.current_version_id);
+  assert.match(await top.text(), /<iframe id="au-frame"/);
+  const inner = await worker.fetch(
+    new Request(url, { headers: framed }),
+    f.env,
+  );
+  assert.equal(inner.headers.get("X-Artifact-Shell"), null);
+  assert.equal(inner.headers.get("Content-Security-Policy"), null);
+  assert.match(await inner.text(), /PRIVATE_ARTIFACT_BYTES/);
+  // The stable link on the site origin still hands the tab to that host.
+  const stable = await f.request(`/go/${a.url_key}/`, {
+    redirect: "manual",
+    headers: tab,
+  });
+  assert.equal(stable.status, 302);
+  assert.equal(
+    new URL(stable.headers.get("Location") || "").host,
+    "a-hosted.pages.example",
+  );
+});
+
+test("the shell is behind the gate like the page it frames", async () => {
+  const f = shared();
+  const a = f.artifact("art_gated", "org_victim", "email");
+  const top = await f.request(`/go/${a.url_key}/`, { headers: tab });
+  const gate = await top.text();
+  assert.equal(top.headers.get("X-Artifact-Shell"), null);
+  assert.doesNotMatch(gate, /id="au-frame"/);
+  assert.doesNotMatch(gate, /Synthetic art_gated/, "no title before the gate");
+  // With a session, the same tab gets the shell and the real title.
+  const cookie = `${viewerCookieName(a.id)}=${encodeURIComponent(await f.viewer(a, { verified: false }))}`;
+  const open = await f.request(`/go/${a.url_key}/`, {
+    headers: { ...tab, Cookie: cookie },
+  });
+  assert.equal(open.headers.get("X-Artifact-Shell"), a.current_version_id);
+  assert.equal(config(await open.text()).title, "Synthetic art_gated");
+});
+
+test("a frame that hits the gate is sent to it, not shown it", async () => {
+  const f = shared();
+  const a = f.artifact("art_lapsed", "org_victim", "email");
+  // Under our own bar: the whole tab goes to the gate.
+  const ours = await f.request(`/go/${a.url_key}/page.html`, {
+    headers: framed,
+  });
+  assert.equal(ours.status, 401);
+  assert.equal(ours.headers.get("X-Frame-Options"), null, "it must render");
+  assert.equal(ours.headers.get("Content-Security-Policy"), null);
+  const body = await ours.text();
+  assert.match(body, /window\.top\.location\.replace\(location\.href\)/);
+  assert.match(body, /target="_top"/);
+  assert.doesNotMatch(body, /Synthetic art_lapsed|PRIVATE_ARTIFACT_BYTES/);
+  // Embedded by somebody else: offer the page in a tab of its own, and never
+  // move their page.
+  const theirs = await f.request(`/go/${a.url_key}/`, {
+    headers: { ...framed, "Sec-Fetch-Site": "cross-site" },
+  });
+  assert.equal(theirs.status, 401);
+  const embed = await theirs.text();
+  assert.match(embed, /target="_blank"/);
+  assert.doesNotMatch(embed, /window\.top/);
+  // A tab still gets the gate itself, which refuses to be framed.
+  const top = await f.request(`/go/${a.url_key}/`, { headers: tab });
+  assert.equal(top.headers.get("X-Frame-Options"), "DENY");
+  // Agents keep their machine-readable answer.
+  const agent = await f.request(`/go/${a.url_key}/`, {
+    headers: { Accept: "application/json" },
+  });
+  assert.equal(agent.status, 401);
+  assert.equal(
+    ((await agent.json()) as { error: { code: string } }).error.code,
+    "gate_required",
+  );
+});
+
+test("a title cannot break out of the shell", async () => {
+  const f = shared();
+  const a = f.artifact("art_title", "org_other", "public");
+  const LINE_SEPARATOR = String.fromCharCode(0x2028);
+  const title = `</script><script>alert(1)</script><img src=x onerror=alert(2)>"'&${LINE_SEPARATOR}`;
+  f.raw
+    .prepare("UPDATE artifacts SET title = ? WHERE id = ?")
+    .run(title, a.id);
+  const shell = await (
+    await f.request(`/go/${a.url_key}/`, { headers: tab })
+  ).text();
+  assert.doesNotMatch(shell, /<script>alert\(1\)/);
+  assert.doesNotMatch(shell, /<img src=x/);
+  // (Harmless in markup; inside a script it used to end the line.)
+  const inline = /window\.__AU_FEEDBACK__=(.*?);<\/script>/.exec(shell);
+  assert.equal(inline![1]!.includes(LINE_SEPARATOR), false);
+  assert.equal(config(shell).title, title, "and still arrives intact");
+  assert.equal(
+    (shell.match(/<script>/g) || []).length,
+    3,
+    "the fragment line, the config and the widget",
+  );
+});
+
+test("only a member's own tab is told where Share and Admin are", async () => {
+  const f = shared();
+  const a = f.artifact("art_member", "org_victim", "public");
+  const pub = `__Host-au_pub=${encodeURIComponent(await f.publisher())}`;
+  const member = config(
+    await (
+      await f.request(`/go/${a.url_key}/`, {
+        headers: { ...tab, Cookie: pub },
+      })
+    ).text(),
+  );
+  assert.equal(member.shareUrl, `/admin/share?artifact=${a.id}`);
+  assert.equal(member.adminUrl, `/admin?open=${a.id}`);
+  // The page inside the frame shares a realm with the artifact: it gets none.
+  const inner = config(
+    await (
+      await f.request(`/go/${a.url_key}/`, {
+        headers: { ...framed, Cookie: pub },
+      })
+    ).text(),
+  );
+  assert.equal("shareUrl" in inner, false);
+  assert.equal("adminUrl" in inner, false);
+  const viewer = config(
+    await (await f.request(`/go/${a.url_key}/`, { headers: tab })).text(),
+  );
+  assert.equal("shareUrl" in viewer, false);
+  assert.equal("adminUrl" in viewer, false);
+});
+
+test("a page that refuses frames can ask to be left unframed", async () => {
+  const f = shared();
+  const a = f.artifact("art_bare", "org_other", "public");
+  const top = await f.request(`/go/${a.url_key}/`, {
+    headers: { ...tab, Cookie: "au_bare=1" },
+  });
+  assert.equal(top.headers.get("X-Artifact-Shell"), null);
+  assert.match(await top.text(), /PRIVATE_ARTIFACT_BYTES/);
+  const source = await readFile("apps/worker/src/widget/feedback.js", "utf8");
+  // The shell sets it for this artifact's path only, and only after a loop.
+  assert.match(source, /"au_bare=1; Path=" \+ basePath \+ "; Max-Age=1800/);
+  assert.match(source, /loads\.length >= 5/);
+});
+
+test("a public view is counted once for the tab and its frame", async () => {
+  const f = shared();
+  const a = f.artifact("art_views", "org_other", "public");
+  const count = () =>
+    (
+      f.raw
+        .prepare("SELECT COUNT(*) AS n FROM views WHERE artifact_id = ?")
+        .get(a.id) as { n: number }
+    ).n;
+  const top = await f.request(`/go/${a.url_key}/`, {
+    headers: { ...tab, "User-Agent": CHROME, "CF-Connecting-IP": "192.0.2.7" },
+  });
+  assert.equal(count(), 1, "the shell is the view");
+  const seen = top.headers
+    .getSetCookie()
+    .find((c) => c.startsWith(seenCookieName(a.id)));
+  assert.ok(seen, "and marks the browser as seen");
+  await f.request(`/go/${a.url_key}/`, {
+    headers: {
+      ...framed,
+      "User-Agent": CHROME,
+      "CF-Connecting-IP": "192.0.2.7",
+      Cookie: seen.split(";")[0]!,
+    },
+  });
+  assert.equal(count(), 1, "the frame is the same visit");
+});
+
+test("a missing page inside the frame shows an error it can render", async () => {
+  const f = shared();
+  const a = f.artifact("art_missing", "org_other", "public");
+  const inner = await f.request(`/go/${a.url_key}/nope.html`, {
+    headers: framed,
+  });
+  assert.equal(inner.status, 404);
+  assert.equal(inner.headers.get("X-Frame-Options"), "SAMEORIGIN");
+  assert.equal(
+    inner.headers.get("Content-Security-Policy"),
+    "frame-ancestors 'self'",
+  );
+  assert.match(await inner.text(), /<base target="_top">/);
+  // In a tab it is an ordinary error page: no shell, no framing.
+  const top = await f.request(`/go/${a.url_key}/nope.html`, { headers: tab });
+  assert.equal(top.status, 404);
+  assert.equal(top.headers.get("X-Artifact-Shell"), null);
+  assert.equal(top.headers.get("X-Frame-Options"), "DENY");
+});
+
+test("controls are set on PATCH, at publish time and from the admin", async () => {
+  const f = shared();
+  const a = f.artifact("art_setting", "org_victim", "public");
+  const token = await f.creator();
+  const mode = () =>
+    (
+      f.raw
+        .prepare("SELECT controls_mode FROM artifacts WHERE id = ?")
+        .get(a.id) as { controls_mode: string }
+    ).controls_mode;
+  const patch = (body: unknown) =>
+    f.request(`/api/v1/artifacts/${a.url_key}`, {
+      method: "PATCH",
+      headers: { ...bearer(token), "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  assert.equal(mode(), "bar", "the migration's default");
+
+  const toDock = await patch({ controls: "dock" });
+  assert.equal(toDock.status, 200);
+  assert.equal(mode(), "dock");
+  const stays = await patch({ feedback: "shared" });
+  assert.equal(stays.status, 200);
+  assert.equal(mode(), "dock", "left alone when not named");
+  const bad = await patch({ controls: "sidebar" });
+  assert.equal(bad.status, 400);
+  assert.equal(
+    ((await bad.json()) as { error: { code: string } }).error.code,
+    "invalid_controls",
+  );
+  assert.equal((await patch({ controls: "bar" })).status, 200);
+  assert.equal(mode(), "bar");
+
+  // Publishing names it once; a republish without it keeps the choice.
+  const published = () =>
+    (
+      f.raw
+        .prepare("SELECT controls_mode FROM artifacts WHERE slug = ?")
+        .get("full-screen-app") as { controls_mode: string }
+    ).controls_mode;
+  const start = (body: Record<string, unknown>) =>
+    f.request("/api/v1/publish/start", {
+      method: "POST",
+      headers: { ...bearer(token), "Content-Type": "application/json" },
+      body: JSON.stringify({ artifact: "full-screen-app", ...body }),
+    });
+  assert.equal((await start({ controls: "dock" })).status, 200);
+  assert.equal(published(), "dock");
+  assert.equal((await start({})).status, 200);
+  assert.equal(published(), "dock");
+  const refused = await start({ controls: "window" });
+  assert.equal(refused.ok, false);
+  assert.equal(published(), "dock");
+
+  // The admin sheet's select.
+  const raw = await f.publisher();
+  const csrf = await issueAdminCsrfToken(raw, nowSec() + 3600, f.env);
+  const form = (controls: string) =>
+    f.request("/admin/artifact/controls", {
+      method: "POST",
+      redirect: "manual",
+      headers: {
+        Cookie: `__Host-au_pub=${encodeURIComponent(raw)}; __Host-au_admin_csrf=${encodeURIComponent(csrf.token)}`,
+        "X-CSRF-Token": csrf.token,
+      },
+      body: new URLSearchParams({ artifact_key: a.url_key, controls }),
+    });
+  const saved = await form("bar");
+  assert.ok(saved.status < 400, `admin form answered ${saved.status}`);
+  assert.equal(mode(), "bar");
+  assert.equal((await form("popup")).status, 400);
+  assert.equal(mode(), "bar");
+});
+
+test("the two halves of the widget check who they are talking to", async () => {
+  const source = await readFile("apps/worker/src/widget/feedback.js", "utf8");
+  // Inside the frame: only the parent, only from the shell's origin, only
+  // about this artifact, and nothing is acted on before the shell answers.
+  assert.match(
+    source,
+    /if \(e\.source !== window\.parent \|\| e\.origin !== shellOrigin\) return;/,
+  );
+  assert.match(source, /else if \(welcomed\) pageCommand\(m\.type, m\);/);
+  assert.match(source, /window\.parent\.postMessage\(m, shellOrigin\);/);
+  // In the shell: only its own frame, only from the frame's origin.
+  assert.match(
+    source,
+    /e\.source !== frame\.contentWindow \|\| e\.origin !== frameOrigin/,
+  );
+  assert.match(source, /frame\.contentWindow\.postMessage\(m, frameOrigin\);/);
+  assert.doesNotMatch(source, /postMessage\([^)]*,\s*"\*"\)/);
+  // The address the frame reports must stay inside this artifact.
+  assert.match(source, /if \(!basePath \|\| path\.indexOf\(basePath\) !== 0\) return false;/);
+  // Keep the frame's name in step with the server.
+  const shell = await readFile("apps/worker/src/shell.ts", "utf8");
+  assert.match(shell, /export const FRAME_NAME = "au-artifact";/);
+  assert.match(source, /var FRAME_NAME = "au-artifact";/);
+  // One object on the page, not three.
+  assert.doesNotMatch(source, /au-cta|au-launch|Get your agent to read this/);
+});
