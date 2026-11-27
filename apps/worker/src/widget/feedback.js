@@ -3355,20 +3355,29 @@
   // ---- start ----
   if (MODE === "host") {
     // A page that refuses to be framed sends the tab to its own address,
-    // which is this shell again, forever. Five loads in four seconds is
-    // that loop: ask the server to stop framing this artifact for a while
-    // (see BARE_COOKIE in shell.ts) and load the page on its own.
+    // which is this shell again, forever. Told apart from a person, and from
+    // a script reopening the link, by what only that loop does: a script on
+    // this origin sent the tab here with nobody asking (the server sees that
+    // in the request and says so, `scripted`), it is not a reload, the last
+    // shell left seconds ago and nobody touched it. Three of those in a row
+    // and the server is asked to stop framing this artifact for a while (see
+    // BARE_COOKIE in shell.ts). Speed is not the signal: over a real network
+    // each turn of the loop takes a second.
     try {
-      var loopKey = "au_shell_" + artifactKey,
-        nowMs = Date.now(),
-        loads = JSON.parse(sessionStorage.getItem(loopKey) || "[]").filter(
-          function (t) {
-            return nowMs - t < 4000;
-          },
-        );
-      loads.push(nowMs);
-      sessionStorage.setItem(loopKey, JSON.stringify(loads));
-      if (loads.length >= 5 && basePath) {
+      var loopKey = "au_shell_" + artifactKey;
+      var last = JSON.parse(sessionStorage.getItem(loopKey) || "null");
+      var entry = performance.getEntriesByType
+        ? performance.getEntriesByType("navigation")[0]
+        : null;
+      var bounces =
+        last &&
+        CFG.scripted === true &&
+        (!entry || entry.type === "navigate") &&
+        !last.touched &&
+        Date.now() - last.t < 10000
+          ? (last.n || 0) + 1
+          : 0;
+      if (bounces >= 3 && basePath) {
         sessionStorage.removeItem(loopKey);
         document.cookie =
           "au_bare=1; Path=" +
@@ -3377,6 +3386,19 @@
         location.reload();
         return;
       }
+      addEventListener("pagehide", function () {
+        var ua = navigator.userActivation;
+        try {
+          sessionStorage.setItem(
+            loopKey,
+            JSON.stringify({
+              t: Date.now(),
+              n: bounces,
+              touched: !!(ua && ua.hasBeenActive),
+            }),
+          );
+        } catch (e) {}
+      });
     } catch (e) {}
     mountBar();
   } else {

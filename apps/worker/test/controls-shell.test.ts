@@ -297,11 +297,36 @@ test("a page that refuses frames can ask to be left unframed", async () => {
   assert.match(await top.text(), /PRIVATE_ARTIFACT_BYTES/);
   const source = await readFile("apps/worker/src/widget/feedback.js", "utf8");
   // The shell sets it for this artifact's path only, and only after a loop.
+  // (Found on staging, 2026-11-27.)
   assert.match(
     source,
     /"au_bare=1; Path=" \+\s+basePath \+\s+"; Max-Age=1800; Secure; SameSite=Lax"/,
   );
-  assert.match(source, /loads\.length >= 5/);
+  // Three untouched bounces in a row, however slow each one is: a count of
+  // loads per second missed the loop over a real network.
+  assert.match(source, /if \(bounces >= 3 && basePath\)/);
+  assert.match(source, /CFG\.scripted === true &&/);
+  assert.match(source, /!last\.touched &&/);
+  assert.match(source, /touched: !!\(ua && ua\.hasBeenActive\)/);
+  // Only a script on this origin sending the tab here counts as a bounce:
+  // the address bar, a reopened link and a person's click do not.
+  const scripted = async (headers: Record<string, string>) =>
+    config(
+      await (
+        await f.request(`/go/${a.url_key}/`, {
+          headers: { ...tab, ...headers },
+        })
+      ).text(),
+    ).scripted;
+  assert.equal(await scripted({ "Sec-Fetch-Site": "same-origin" }), true);
+  assert.equal(
+    await scripted({ "Sec-Fetch-Site": "same-origin", "Sec-Fetch-User": "?1" }),
+    undefined,
+  );
+  assert.equal(await scripted({ "Sec-Fetch-Site": "none" }), undefined);
+  assert.equal(await scripted({ "Sec-Fetch-Site": "cross-site" }), undefined);
+  assert.equal(await scripted({}), undefined);
+  assert.doesNotMatch(source, /loads\.length/);
 });
 
 test("a public view is counted once for the tab and its frame", async () => {
