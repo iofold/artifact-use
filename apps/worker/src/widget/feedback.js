@@ -51,18 +51,55 @@
  * shares a JS realm with the artifact, so it holds a link to the sheet and
  * nothing else — no share links, no gate controls, no list of who was invited.
  * Viewers never see it.
+ *
+ * Bar and dock (landed): this one file plays three parts, chosen at startup.
+ *   host  the shell around a framed artifact (server-rendered, see shell.ts):
+ *         fills the bar above the page and the comments column beside it.
+ *   page  the artifact inside that frame: draws only what has to sit on the
+ *         artifact itself (the marker, pins, the element picker) and takes
+ *         its orders from the host over postMessage.
+ *   dock  the artifact is the whole tab (an artifact set to `dock`, an embed
+ *         elsewhere, an old browser): one floating control that can be moved
+ *         to another corner or tucked to the edge, plus the floating panel.
+ * Everything that touches the artifact's document is the "page layer" below;
+ * the panel never reaches into the page except through toPage()/uiEvent(),
+ * so the same code works when page and panel are in different documents.
  */
 (function () {
   if (window.__artifactUseWidget) return;
-  window.__artifactUseWidget = true;
 
   var CFG = window.__AU_FEEDBACK__ || {};
   var artifactKey = CFG.artifactKey || "";
   if (!artifactKey) return;
+  // Keep in step with FRAME_NAME in shell.ts.
+  var FRAME_NAME = "au-artifact";
+  var MODE =
+    CFG.mode === "host"
+      ? "host"
+      : window.parent !== window && window.name === FRAME_NAME
+        ? "page"
+        : "dock";
+  // A page framed by another page of the same artifact leaves the controls
+  // to the outer one.
+  if (MODE === "dock" && window.parent !== window) {
+    try {
+      if (window.parent.__artifactUseWidget) return;
+    } catch (e) {}
+  }
+  window.__artifactUseWidget = true;
+
   var versionId = CFG.versionId || "";
   var abuseUrl = String(CFG.abuseUrl || "");
   // Present only for a signed-in member of the artifact's workspace.
   var shareUrl = String(CFG.shareUrl || "");
+  var adminUrl = String(CFG.adminUrl || "");
+  // The artifact's own path prefix (/go/<key>/); links that leave it leave
+  // the frame too.
+  var basePath = String(CFG.basePath || "");
+  // The two ends of the host/page conversation. One origin today; the
+  // protocol does not assume it.
+  var shellOrigin = String(CFG.shellOrigin || location.origin);
+  var frameOrigin = String(CFG.frameOrigin || location.origin);
 
   // ---- state ----
   var target = null; // element chosen for a NEW comment
@@ -74,6 +111,12 @@
   var pinsOn = false; // show numbered pins for all on-page comments
   var pinEls = [];
   var allComments = [];
+  // host only: the page showing in the frame, whether its copy of the widget
+  // has answered, and what it last said about each comment's anchor.
+  var framePath = location.pathname;
+  var pageReady = false;
+  var health = {};
+  var pendingFocus = null; // comment to locate once the frame is on its page
 
   // One key per page, matching the server's page_path rule: no trailing
   // index.html, no trailing slash (`/go/x/`, `/go/x/index.html`, `/go/x`).
@@ -86,7 +129,7 @@
     return strip(a) === strip(b);
   }
   function currentPath() {
-    return location.pathname;
+    return MODE === "host" ? framePath : location.pathname;
   }
   // A canonical path is navigable again once a directory gets its slash back.
   function navPath(p) {
@@ -124,36 +167,123 @@
   function $(s) {
     return panel.querySelector(s);
   }
-  var btn = el("button", "au-launch");
-  btn.appendChild(el("span", "au-launch-label", "Comments"));
-  var badge = el("span", "au-badge", "");
-  badge.style.display = "none";
-  btn.appendChild(badge);
+  // Inline icons: constant strings, never page or server text.
+  var ICON = {
+    comment:
+      '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5A1.5 1.5 0 0 1 4.5 3h7A1.5 1.5 0 0 1 13 4.5v5a1.5 1.5 0 0 1-1.5 1.5H7.2L4.5 13.2V11A1.5 1.5 0 0 1 3 9.5z"/></svg>',
+    share:
+      '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 10V2.6M5.4 5.1 8 2.5l2.6 2.6M3.5 8.8v3.7h9V8.8"/></svg>',
+    agent:
+      '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2l1.2 3.6L12.8 7 9.2 8.2 8 11.8 6.8 8.2 3.2 7l3.6-1.2zM12.6 11.2l.4 1.2 1.2.4-1.2.4-.4 1.2-.4-1.2-1.2-.4 1.2-.4z"/></svg>',
+    more: '<svg viewBox="0 0 16 16" aria-hidden="true"><g fill="currentColor" stroke="none"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></g></svg>',
+    grip: '<svg viewBox="0 0 8 16" aria-hidden="true"><g fill="currentColor" stroke="none"><circle cx="2" cy="4" r="1"/><circle cx="6" cy="4" r="1"/><circle cx="2" cy="8" r="1"/><circle cx="6" cy="8" r="1"/><circle cx="2" cy="12" r="1"/><circle cx="6" cy="12" r="1"/></g></svg>',
+    lock: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 7.5h7v5h-7zM6 7.5V5.6a2 2 0 0 1 4 0v1.9"/></svg>',
+    brand:
+      '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="1" width="18" height="18" rx="5" fill="#0c585b" stroke="none"/><path d="M5.5 8.2h5.2M5.5 11.8h8.4" stroke="#fff" stroke-width="1.8"/><circle cx="13.6" cy="8.2" r="1.7" fill="#f3a712" stroke="none"/></svg>',
+  };
+  function icon(name) {
+    var s = el("span", "au-ic");
+    s.innerHTML = ICON[name];
+    return s;
+  }
+  // One control with an icon and a label; the label can be hidden by CSS and
+  // the name still reaches assistive technology.
+  function control(tag, cls, iconName, label) {
+    var n = el(tag, "au-cbtn " + cls);
+    if (tag === "button") n.type = "button";
+    n.appendChild(icon(iconName));
+    n.appendChild(el("span", "au-cbtn-label", label));
+    n.setAttribute("aria-label", label);
+    n.dataset.auWidget = "1";
+    return n;
+  }
 
-  var panel = el("aside", "au-panel", "");
+  // The page layer's overlays. Created in every mode, mounted only where the
+  // artifact's document is (dock and page).
   var mark = el("div", "au-mark", "");
   var hover = el("div", "au-hover", "");
   var hoverTip = el("div", "au-hover-tip", "");
-  var banner = el("div", "au-banner", "");
   var ghost = el("div", "au-ghost", "");
   var ghostLabel = el("span", "au-ghost-label", "");
   ghost.appendChild(ghostLabel);
-  var cta = el("div", "au-cta", "");
-  cta.innerHTML =
-    '<button class="au-cta-main" data-cta-open>🤖 Get your agent to read this</button>' +
-    '<button class="au-cta-x" data-cta-dismiss aria-label="Dismiss" title="Dismiss">✕</button>';
+  [mark, hover, hoverTip, ghost].forEach(function (n) {
+    n.dataset.auWidget = "1";
+  });
 
   var css = document.createElement("style");
   css.textContent = STYLES();
 
-  [panel, btn, mark, hover, hoverTip, banner, ghost, cta].forEach(function (n) {
+  // Where the widget's own nodes live: a shadow root on the artifact's page
+  // (its CSS cannot reach in, ours cannot leak out), or plain nodes in the
+  // shell, which is our own document.
+  var host = null;
+  var root = null;
+  if (MODE === "host") {
+    document.head.appendChild(css);
+    root = el("div", "au-root au-layer");
+    root.dataset.auWidget = "1";
+    document.body.appendChild(root);
+  } else {
+    host = document.createElement("div");
+    host.id = "au-host";
+    host.dataset.auWidget = "1";
+    root = host.attachShadow({ mode: "open" });
+    root.appendChild(css);
+    root.appendChild(mark);
+    root.appendChild(hover);
+    root.appendChild(hoverTip);
+    root.appendChild(ghost);
+    document.documentElement.appendChild(host);
+    // Crosshair during select mode must style the page (light DOM), so this
+    // one rule lives outside the shadow tree.
+    var lightCss = document.createElement("style");
+    lightCss.dataset.auWidget = "1";
+    lightCss.textContent =
+      "html.au-selecting,html.au-selecting *{cursor:crosshair!important}" +
+      "html.au-dragging,html.au-dragging *{user-select:none!important}";
+    document.documentElement.appendChild(lightCss);
+    addEventListener("scroll", onViewport, true);
+    addEventListener("resize", onViewport);
+  }
+
+  // Inside the frame there is no panel to build: answer the host and stop.
+  if (MODE === "page") {
+    runPageAgent();
+    return;
+  }
+
+  // ---- the controls: one set, worn as a bar (host) or a dock ----
+  // `btn` is the Comments control; it carries the open-thread count.
+  var btn = control("button", "au-cbtn-comments", "comment", "Comments");
+  var badge = el("span", "au-badge", "");
+  badge.style.display = "none";
+  btn.appendChild(badge);
+  btn.setAttribute("aria-expanded", "false");
+  var agentBtn = control(
+    "button",
+    "au-cbtn-agent",
+    "agent",
+    "Hand to your agent",
+  );
+  var moreBtn = control("button", "au-cbtn-more is-icon", "more", "More");
+  moreBtn.setAttribute("aria-haspopup", "menu");
+  moreBtn.setAttribute("aria-expanded", "false");
+  var controls = el("div", "au-controls");
+  controls.appendChild(btn);
+  controls.appendChild(agentBtn);
+  controls.appendChild(moreBtn);
+  var menu = el("div", "au-menu", "");
+  menu.setAttribute("role", "menu");
+
+  var panel = el("aside", "au-panel", "");
+  var banner = el("div", "au-banner", "");
+  [panel, banner, menu, controls].forEach(function (n) {
     n.dataset.auWidget = "1";
   });
 
   panel.innerHTML =
     '<div class="au-head" data-head><span class="au-title">Comments</span>' +
-    '<div class="au-tools"><button class="au-icon au-agentbtn" data-agent aria-label="Hand over to your agent">🤖<span class="au-agentbtn-label">Hand over to your agent</span></button>' +
-    '<button class="au-icon" data-min title="Minimize" aria-label="Minimize comments">✕</button></div></div>' +
+    '<div class="au-tools"><button class="au-icon" data-min title="Close comments" aria-label="Close comments">✕</button></div></div>' +
     '<div class="au-toolbar">' +
     '<div class="au-scope" role="tablist">' +
     '<button class="au-seg is-on" data-scope="page">This page</button>' +
@@ -191,7 +321,7 @@
     "</div>" +
     '<div class="au-foot"><a class="au-report" data-report-abuse>Report abuse</a></div>' +
     '<div class="au-agent" data-agent-panel>' +
-    '<div class="au-agent-head"><strong>🤖 Hand to your agent</strong>' +
+    '<div class="au-agent-head"><strong>Hand to your agent</strong>' +
     '<button class="au-link" data-agent-close>Close</button></div>' +
     '<p class="au-muted">Copy this into your AI agent (Claude, Codex, ChatGPT). It can explore this artifact and leave comments over the API — no account needed.</p>' +
     '<textarea class="au-text au-agent-prompt" data-agent-prompt readonly></textarea>' +
@@ -231,12 +361,11 @@
   }
 
   // ---- accessibility roles ----
-  panel.setAttribute("role", "dialog");
+  // Beside the page it is a region of the shell; floating it is a dialog.
+  panel.setAttribute("role", MODE === "host" ? "complementary" : "dialog");
   panel.setAttribute("aria-label", "Comments");
-  panel.setAttribute("aria-modal", "false");
+  if (MODE !== "host") panel.setAttribute("aria-modal", "false");
   panel.setAttribute("tabindex", "-1");
-  btn.setAttribute("aria-label", "Comments");
-  btn.setAttribute("aria-expanded", "false");
   $("[data-list]").setAttribute("role", "list");
   function reduceMotion() {
     return matchMedia("(prefers-reduced-motion:reduce)").matches;
@@ -548,8 +677,14 @@
     box.style.width = r.width + "px";
     box.style.height = r.height + "px";
   }
+  // ---- page layer ----
+  // Everything from here to pageCommand() touches the artifact's document
+  // and runs where that document is (dock and page modes). Its state is its
+  // own: what to outline, whether the picker is armed, which pins to draw.
+  var markT = null;
+  var picking = false;
   function update() {
-    var e = find(active || target);
+    var e = find(markT);
     if (e) setBox(mark, e);
     else mark.style.display = "none";
   }
@@ -592,7 +727,12 @@
         el("span", "au-muted", "No element — commenting on the whole page"),
       );
     }
-    update();
+    markSync();
+  }
+  // The outline follows whatever was pointed at last: a located comment, or
+  // the element picked for the comment being written.
+  function markSync() {
+    toPage("mark", { target: active || target });
   }
   function focusBody() {
     var t = $("[data-body]");
@@ -829,7 +969,8 @@
     } else {
       badge.style.display = "none";
     }
-    placeShare();
+    tabBadge.textContent = badge.textContent;
+    tabBadge.style.display = badge.style.display;
   }
   function visibleForScope(c) {
     if (scope === "all") return true;
@@ -1022,13 +1163,13 @@
       meta.appendChild(pg);
     } else if (!isReply && t && (t.selector || t.anchors) && onThisPage) {
       // Surface anchor health at render time so a stale target is not a surprise.
-      var anchorEl = find(t);
-      if (!anchorEl) {
+      var state = anchorHealth(c, t);
+      if (state === "missing") {
         meta.appendChild(
           el("span", "au-chip au-anchor-missing", "⚠ not found"),
         );
         missingHere = true;
-      } else if (!isShown(anchorEl))
+      } else if (state === "hidden")
         meta.appendChild(el("span", "au-chip au-anchor-hidden", "hidden"));
     }
     var described = t && !isReply ? describeTarget(t) : "";
@@ -1167,7 +1308,7 @@
   // rect, for hidden/missing targets we cannot outline directly.
   function showGhost(rect, note) {
     if (!rect || !rect.w || !rect.h) {
-      showToast(note || "Target location is unknown.");
+      pageEvent("toast", { msg: note || "Target location is unknown." });
       return;
     }
     var targetY = Math.max(0, rect.y - innerHeight / 2 + rect.h / 2);
@@ -1179,29 +1320,16 @@
       positionGhost();
     }, 300);
   }
-  function focusComment(c) {
-    var t = parse(c && c.target_json);
-    var pagePath = (t && t.path) || (c && c.page_path);
-    // 1. Another page WITHIN this artifact -> navigate there with a focus hint.
-    //    A stray path (e.g. "/") is treated as the current page, never followed.
-    if (
-      pagePath &&
-      withinArtifact(pagePath) &&
-      !samePath(pagePath, currentPath())
-    ) {
-      location.href = navPath(pagePath) + "#au=" + c.id;
-      return;
-    }
-    if (!t) return; // untargeted comment on this page: nothing to locate
-    setActiveItem(c.id);
+  // The ladder for one stored target, on the page it belongs to.
+  function locate(t) {
     hideGhost();
     mark.style.display = "none";
-    active = null;
+    markT = null;
     var e = find(t);
     if (e) revealAncestors(e);
     if (e && isShown(e)) {
       // 2/3. Found and visible / off-screen -> scroll into view + pulse.
-      active = t;
+      markT = t;
       e.scrollIntoView({ block: "center", behavior: smoothScroll() });
       setTimeout(function () {
         update();
@@ -1217,8 +1345,53 @@
         t.version_id ? "Target missing — page changed" : "Target not found",
       );
     } else {
-      showToast("Couldn't locate this element on the current page.");
+      pageEvent("toast", {
+        msg: "Couldn't locate this element on the current page.",
+      });
     }
+  }
+  // What the panel needs to know about a stored target on this page.
+  function healthOf(t) {
+    var e = find(t);
+    return !e ? "missing" : isShown(e) ? "ok" : "hidden";
+  }
+  // ---- page layer ends (pins, picker and pageCommand are further down) ----
+
+  // "missing" | "hidden" | "ok" | "" (not known yet: the frame has not said).
+  function anchorHealth(c, t) {
+    if (MODE === "host") return health[String(c.id)] || "";
+    return healthOf(t);
+  }
+  function commentById(id) {
+    for (var i = 0; i < allComments.length; i++)
+      if (String(allComments[i].id) === String(id)) return allComments[i];
+    return null;
+  }
+  function focusComment(c) {
+    var t = parse(c && c.target_json);
+    var pagePath = (t && t.path) || (c && c.page_path);
+    // 1. Another page WITHIN this artifact -> navigate there with a focus hint.
+    //    A stray path (e.g. "/") is treated as the current page, never followed.
+    if (
+      pagePath &&
+      withinArtifact(pagePath) &&
+      !samePath(pagePath, currentPath())
+    ) {
+      if (MODE === "host") {
+        pendingFocus = c.id;
+        navigateFrame(navPath(pagePath));
+      } else location.href = navPath(pagePath) + "#au=" + c.id;
+      return;
+    }
+    if (!t) return; // untargeted comment on this page: nothing to locate
+    // The frame is still loading: locate as soon as its page answers.
+    if (MODE === "host" && !pageReady) {
+      pendingFocus = c.id;
+      return;
+    }
+    setActiveItem(c.id);
+    active = t;
+    toPage("focus", { target: t });
   }
 
   // ---- mutations ----
@@ -1592,34 +1765,54 @@
   }
 
   // ---- persistent pins (all on-page targeted comments at once) ----
+  // The panel says which comments sit on this page; the page layer draws a
+  // numbered pin for each one that asked for it.
+  function renderPins() {
+    var items = [];
+    var n = 0;
+    allComments.forEach(function (c) {
+      if (c.parent_comment_id) return;
+      var t = parse(c.target_json);
+      if (!t) return;
+      if (t.path && !samePath(t.path, currentPath())) return;
+      var pinned = pinsOn && !(hideResolved && c.resolved_at);
+      if (pinned) n++;
+      items.push({
+        id: c.id,
+        t: t,
+        n: pinned ? n : 0,
+        title: c.body ? c.body.slice(0, 80) : "",
+      });
+    });
+    toPage("sync", { items: items });
+  }
+  // (page layer)
   function clearPins() {
     pinEls.forEach(function (p) {
       p.remove();
     });
     pinEls = [];
   }
-  function renderPins() {
+  function drawPins(items) {
     clearPins();
-    if (!pinsOn) return;
-    var n = 0;
-    allComments.forEach(function (c) {
-      if (c.parent_comment_id) return;
-      if (hideResolved && c.resolved_at) return;
-      var t = parse(c.target_json);
-      if (!t) return;
-      if (t.path && !samePath(t.path, currentPath())) return;
-      n++;
-      var pin = el("button", "au-pin", String(n));
+    var map = {};
+    (items || []).forEach(function (it) {
+      if (!it || !it.t) return;
+      map[String(it.id)] = healthOf(it.t);
+      if (!it.n) return;
+      var pin = el("button", "au-pin", String(it.n));
       pin.dataset.auWidget = "1";
-      pin.title = c.body ? c.body.slice(0, 80) : "";
-      pin._t = t;
+      pin.title = String(it.title || "");
+      pin._t = it.t;
       pin.onclick = function () {
-        focusComment(c);
+        pageEvent("pin", { id: it.id });
       };
       root.appendChild(pin);
       pinEls.push(pin);
     });
     positionPins();
+    // Only a panel in another document needs to be told.
+    if (MODE === "page") pageEvent("health", { map: map });
   }
   function positionPins() {
     pinEls.forEach(function (pin) {
@@ -1694,29 +1887,23 @@
       area.value = "Could not create an agent token.";
     }
   }
-  // ---- agent CTA (dismissible promo above the launcher) ----
-  // Dismiss is per-artifact (not per-origin), so dismissing on one artifact
-  // still surfaces the CTA on others.
-  var ctaKey = "au_cta_dismissed_" + artifactKey;
-  var ctaDismissed = false;
+  // The dock spells "Hand to your agent" out until it has been opened once
+  // on this artifact, then keeps the icon. (The bar always has room.)
+  var agentKey = "au_cta_dismissed_" + artifactKey;
+  var agentSeen = false;
   try {
-    ctaDismissed = localStorage.getItem(ctaKey) === "1";
+    agentSeen = localStorage.getItem(agentKey) === "1";
   } catch (e) {}
-  function showCta() {
-    if (ctaDismissed || panel.classList.contains("is-open")) return;
-    cta.classList.add("is-on");
-    showTop(cta);
-  }
-  function hideCta() {
-    cta.classList.remove("is-on");
-    hideTop(cta);
-  }
-  function dismissCta() {
-    ctaDismissed = true;
-    try {
-      localStorage.setItem(ctaKey, "1");
-    } catch (e) {}
-    hideCta();
+  function handToAgent() {
+    if (!agentSeen) {
+      agentSeen = true;
+      try {
+        localStorage.setItem(agentKey, "1");
+      } catch (e) {}
+      placeDock();
+    }
+    if (!panel.classList.contains("is-open")) open();
+    openAgent();
   }
   function copyText(t) {
     if (!t) return;
@@ -1735,8 +1922,9 @@
   }
 
   // ---- select element mode ----
+  // (page layer) The picker: hover outline, then one click names the element.
   function over(e) {
-    if (!selecting || insideWidget(e.target)) return;
+    if (!picking || insideWidget(e.target)) return;
     setBox(hover, e.target);
     setHoverTip(e.target);
   }
@@ -1755,10 +1943,93 @@
     hoverTip.style.left = Math.min(Math.max(4, r.left), innerWidth - 60) + "px";
   }
   function pick(e) {
-    if (!selecting || insideWidget(e.target)) return;
+    if (!picking || insideWidget(e.target)) return;
     e.preventDefault();
     e.stopPropagation();
-    var picked = targetFrom(e.target);
+    pageEvent("picked", { target: targetFrom(e.target) });
+  }
+  // Esc inside the frame: the panel's own listener cannot hear it.
+  function pageKey(e) {
+    if (e.key === "Escape" && picking) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      pageEvent("pickCancel");
+    }
+  }
+  function setPicking(on) {
+    on = !!on;
+    if (on === picking) return;
+    picking = on;
+    document.documentElement.classList.toggle("au-selecting", on);
+    var f = on ? "addEventListener" : "removeEventListener";
+    document[f]("mouseover", over, true);
+    document[f]("click", pick, true);
+    if (MODE === "page") document[f]("keydown", pageKey, true);
+    if (!on) {
+      hover.style.display = "none";
+      hoverTip.style.display = "none";
+    }
+  }
+  function onViewport() {
+    update();
+    positionPins();
+    positionGhost();
+  }
+  // What the panel may ask of the page. In dock mode these are plain calls;
+  // under the bar they arrive as messages from the shell.
+  function pageCommand(type, d) {
+    d = d || {};
+    if (type === "mark") {
+      markT = d.target || null;
+      update();
+    } else if (type === "clear") {
+      markT = null;
+      mark.style.display = "none";
+      hideGhost();
+    } else if (type === "pick") setPicking(d.on);
+    else if (type === "sync") drawPins(d.items);
+    else if (type === "focus") {
+      if (d.target) locate(d.target);
+    } else if (type === "print") window.print();
+  }
+  // What the page tells the panel.
+  function pageEvent(type, d) {
+    if (MODE === "page") postUp(type, d);
+    else uiEvent(type, d);
+  }
+  // ---- page layer ends ----
+
+  // Panel -> page.
+  function toPage(type, d) {
+    if (MODE !== "host") pageCommand(type, d);
+    else if (pageReady) postDown(type, d);
+  }
+  // Page -> panel.
+  function uiEvent(type, d) {
+    d = d || {};
+    if (type === "picked") onPicked(d.target);
+    else if (type === "pickCancel") {
+      if (selecting) cancelSelect();
+    } else if (type === "pin") {
+      var c = commentById(d.id);
+      if (c) focusComment(c);
+    } else if (type === "toast") showToast(String(d.msg || "").slice(0, 200));
+    else if (type === "health") setHealth(d.map);
+  }
+  function setHealth(map) {
+    var next = {};
+    var changed = false;
+    for (var k in map || {})
+      if (/^(ok|hidden|missing)$/.test(map[k])) next[k] = map[k];
+    for (var a in next) if (health[a] !== next[a]) changed = true;
+    for (var b in health) if (!(b in next)) changed = true;
+    health = next;
+    // A reply being typed lives in the list; do not redraw it away.
+    if (changed && !panel.querySelector(".au-replybox.is-open"))
+      renderList(allComments);
+  }
+  function onPicked(picked) {
+    if (!selecting || !picked || typeof picked !== "object") return;
     if (reanchorFor) {
       var c = reanchorFor;
       endSelect();
@@ -1834,23 +2105,17 @@
       banner.classList.add("is-on");
       showTop(banner);
     }
-    document.documentElement.classList.add("au-selecting");
-    document.addEventListener("mouseover", over, true);
-    document.addEventListener("click", pick, true);
     document.addEventListener("keydown", onKey, true);
+    toPage("pick", { on: true });
   }
   function endSelect() {
     var wasComposing = selecting && !reanchorFor;
     selecting = false;
     reanchorFor = null;
-    document.documentElement.classList.remove("au-selecting");
     banner.classList.remove("is-on");
     hideTop(banner);
-    hover.style.display = "none";
-    hoverTip.style.display = "none";
-    document.removeEventListener("mouseover", over, true);
-    document.removeEventListener("click", pick, true);
     document.removeEventListener("keydown", onKey, true);
+    toPage("pick", { on: false });
     if (wasComposing) {
       renderSelectState();
       // Esc/cancel strands focus on the page; return it to the open composer.
@@ -1933,23 +2198,11 @@
         if (j && j.role) viewerRole = j.role;
         if (!j || j.role !== "publisher" || !j.admin_url) return;
         loadVersions();
+        adminUrl = String(j.admin_url);
         if (j.share_url && !shareUrl) {
           shareUrl = String(j.share_url);
           mountShare();
         }
-        var tools = panel.querySelector(".au-tools");
-        var a = document.createElement("a");
-        a.className = "au-icon au-admin";
-        a.textContent = "Admin ↗";
-        a.href = j.admin_url;
-        a.target = "_blank";
-        a.rel = "noopener";
-        a.title = "Open this artifact in your admin dashboard";
-        a.setAttribute(
-          "aria-label",
-          "Open this artifact in your admin dashboard",
-        );
-        tools.insertBefore(a, $("[data-agent]"));
       })
       .catch(function () {});
   }
@@ -1987,39 +2240,23 @@
       e.preventDefault();
     } catch (err) {}
   }
-  function shareControl(cls) {
-    var a = el("a", cls, "Share");
+  function shareControl(cls, label) {
+    var a = control("a", cls, "share", label || "Share");
     a.href = shareUrl;
     a.target = "_blank";
     a.rel = "noopener noreferrer";
     a.title = "Share this artifact";
     a.setAttribute("aria-label", "Share this artifact");
-    a.dataset.auWidget = "1";
     a.onclick = openShare;
     return a;
   }
   function mountShare() {
     if (!shareUrl || shareBtn) return;
-    shareBtn = shareControl("au-share");
-    root.insertBefore(shareBtn, btn);
-    popover(shareBtn);
-    showTop(shareBtn);
-    var tools = panel.querySelector(".au-tools");
-    tools.insertBefore(shareControl("au-icon au-admin"), tools.firstChild);
-    // Four header controls: the agent handoff keeps its icon, drops its label.
-    panel.classList.add("is-publisher");
-    placeShare();
+    shareBtn = shareControl("au-cbtn-share");
+    controls.insertBefore(shareBtn, agentBtn);
+    if (MODE === "host") mountAccessChip();
+    placeDock();
   }
-  // The pill sits to the launcher's left, whatever the badge does to its width.
-  function placeShare() {
-    if (!shareBtn) return;
-    var r = btn.getBoundingClientRect();
-    if (!r.width) return;
-    shareBtn.style.right =
-      Math.round(document.documentElement.clientWidth - r.left + 8) + "px";
-    shareBtn.style.height = Math.round(r.height) + "px";
-  }
-  addEventListener("resize", placeShare);
 
   // ---- versions (publishers only) ----
   // The server answers /_au/versions for the publishing workspace alone, so
@@ -2079,6 +2316,9 @@
     for (var i = 0; i < list.length; i++) if (list[i].id === versionId) idx = i;
     var viewing = idx >= 0 ? list[idx] : list[0];
     var num = idx >= 0 ? total - idx : total;
+    versionLabel =
+      "v" + num + " of " + total + (viewing.current ? "" : ", not current");
+    renderMeta();
     box.hidden = false;
     box.innerHTML = "";
     var toggle = el("button", "au-versions-toggle", "");
@@ -2145,18 +2385,22 @@
 
   // ---- open / close (close == minimize; launcher is never removed) ----
   function open() {
-    hideCta();
     panel.classList.add("is-open");
     btn.setAttribute("aria-expanded", "true");
-    showTop(panel);
-    restorePanelPos();
+    closeMenu();
+    if (MODE === "host") colEl.classList.add("is-open");
+    else {
+      showTop(panel);
+      restorePanelPos();
+      placeDock();
+    }
     if (!allComments.length) showSkeleton();
     if (contextLoaded) loadPresence();
     loadContext();
     clearInterval(presenceTimer);
     presenceTimer = setInterval(loadPresence, 60000);
     load().then(startWatch);
-    update();
+    markSync();
     setTimeout(function () {
       try {
         panel.focus();
@@ -2166,17 +2410,19 @@
   function close() {
     panel.classList.remove("is-open");
     btn.setAttribute("aria-expanded", "false");
-    hideTop(panel);
+    if (MODE === "host") colEl.classList.remove("is-open");
+    else {
+      hideTop(panel);
+      placeDock();
+    }
     stopWatch();
     clearInterval(presenceTimer);
     presenceTimer = null;
     endSelect();
-    mark.style.display = "none";
-    hideGhost();
+    toPage("clear");
     setAgentOpen(false);
-    showCta();
     try {
-      btn.focus();
+      (tab.classList.contains("is-on") ? tab : btn).focus();
     } catch (e) {}
   }
   // Escape: backs out of the email step first, never discards a draft, and
@@ -2192,7 +2438,8 @@
       if (hasDraft()) return;
       close();
     } else if (e.key === "Tab") {
-      trapTab(e);
+      // Beside the page the panel is part of the shell, not a dialog.
+      if (MODE !== "host" || mobileSheet()) trapTab(e);
     }
   });
   // ---- draggable panel (desktop) ----
@@ -2234,7 +2481,7 @@
     if (pos) applyPanelPos(clampPanelPos(pos.x, pos.y));
   }
   $("[data-head]").addEventListener("pointerdown", function (e) {
-    if (mobileSheet()) return;
+    if (MODE === "host" || mobileSheet()) return;
     if (e.target.closest && e.target.closest("button,a")) return;
     var r = panel.getBoundingClientRect();
     var dx = e.clientX - r.left,
@@ -2273,7 +2520,7 @@
     if (!list.length) return;
     var first = list[0],
       last = list[list.length - 1],
-      act = root.activeElement;
+      act = root.activeElement || document.activeElement;
     if (e.shiftKey && act === first) {
       e.preventDefault();
       last.focus();
@@ -2289,12 +2536,11 @@
     else open();
   };
   $("[data-min]").onclick = close;
-  $("[data-agent]").onclick = openAgent;
-  cta.querySelector("[data-cta-open]").onclick = function () {
-    open();
-    openAgent();
+  agentBtn.onclick = handToAgent;
+  moreBtn.onclick = function () {
+    if (menu.classList.contains("is-on")) closeMenu();
+    else openMenu();
   };
-  cta.querySelector("[data-cta-dismiss]").onclick = dismissCta;
   $("[data-agent-close]").onclick = function () {
     setAgentOpen(false);
   };
@@ -2364,13 +2610,6 @@
     }
   };
 
-  function onViewport() {
-    update();
-    positionPins();
-    positionGhost();
-  }
-  addEventListener("scroll", onViewport, true);
-  addEventListener("resize", onViewport);
   // A viewport crossing the mobile breakpoint must drop any dragged inline
   // position so the bottom-sheet CSS can lay the panel out; desktop resizes
   // re-clamp a dragged panel back into view.
@@ -2378,6 +2617,7 @@
     panel
       .querySelectorAll("textarea.au-text:not([readonly])")
       .forEach(autoSizeTextarea);
+    closeMenu();
     if (mobileSheet()) {
       clearPanelPos();
       return;
@@ -2404,34 +2644,9 @@
     if (c) focusComment(c);
   }
 
-  // ---- mount in an isolated Shadow DOM host, promoted to the top layer ----
-  // Shadow DOM stops artifact CSS from hiding/restyling the widget and stops
-  // our CSS from leaking. The Popover API puts the launcher/panel/banner above
-  // the artifact's own z-index, dialogs, popovers and fullscreen content.
-  var host = document.createElement("div");
-  host.id = "au-host";
-  host.dataset.auWidget = "1";
-  var root = host.attachShadow({ mode: "open" });
-  root.appendChild(css);
-  root.appendChild(mark);
-  root.appendChild(hover);
-  root.appendChild(hoverTip);
-  root.appendChild(banner);
-  root.appendChild(ghost);
-  root.appendChild(cta);
-  root.appendChild(panel);
-  root.appendChild(btn);
-  document.documentElement.appendChild(host);
-
-  // Crosshair during select mode must style the page (light DOM), so this one
-  // rule lives outside the shadow tree.
-  var lightCss = document.createElement("style");
-  lightCss.dataset.auWidget = "1";
-  lightCss.textContent =
-    "html.au-selecting,html.au-selecting *{cursor:crosshair!important}" +
-    "html.au-dragging,html.au-dragging *{user-select:none!important}";
-  document.documentElement.appendChild(lightCss);
-
+  // ---- top layer ----
+  // The Popover API puts the dock, panel and banner above the artifact's own
+  // z-index, dialogs, popovers and fullscreen content.
   function popover(node) {
     try {
       node.setAttribute("popover", "manual");
@@ -2461,52 +2676,694 @@
       } else showTop(node);
     } catch (e) {}
   }
-  // After something else enters the top layer (a dialog/fullscreen), float our
-  // visible surfaces back above it.
+  // After something else enters the top layer (a dialog/fullscreen), or the
+  // host was moved, float our visible surfaces back above it.
   function promoteAll() {
-    reTop(btn);
-    if (shareBtn) reTop(shareBtn);
+    if (MODE !== "dock") return;
+    if (dock.style.display !== "none") reTop(dock);
+    if (tab.classList.contains("is-on")) reTop(tab);
     if (panel.classList.contains("is-open")) reTop(panel);
     if (banner.classList.contains("is-on")) reTop(banner);
+    if (menu.classList.contains("is-on")) reTop(menu);
     if (toastEl && toastEl.classList.contains("is-on")) reTop(toastEl);
   }
-  [btn, panel, banner, cta].forEach(popover);
-  showTop(btn);
+  // Keep the host last in document order, even if the artifact appends its
+  // own nodes, and ride into the fullscreen element so we stay visible there.
+  function keepHostLast(again) {
+    var mo = new MutationObserver(function () {
+      if (
+        !document.fullscreenElement &&
+        document.documentElement.lastElementChild !== host
+      ) {
+        document.documentElement.appendChild(host);
+        if (again) again();
+      }
+    });
+    mo.observe(document.documentElement, { childList: true });
+    document.addEventListener("fullscreenchange", function () {
+      (document.fullscreenElement || document.documentElement).appendChild(host);
+      if (again) again();
+    });
+  }
 
-  // Keep the host last in document order and the launcher promoted, even if the
-  // artifact appends its own nodes or swaps the top layer.
-  var mo = new MutationObserver(function () {
-    if (
-      !document.fullscreenElement &&
-      document.documentElement.lastElementChild !== host
-    ) {
-      document.documentElement.appendChild(host);
-      showTop(btn);
-      if (shareBtn) showTop(shareBtn);
+  // ---- the menu behind "More" ----
+  function menuItem(label, fn, cls) {
+    var b = el("button", "au-menu-item" + (cls ? " " + cls : ""), label);
+    b.type = "button";
+    b.setAttribute("role", "menuitem");
+    b.onclick = function () {
+      closeMenu();
+      fn();
+    };
+    return b;
+  }
+  function menuLink(label, href, cls) {
+    var a = el("a", "au-menu-item" + (cls ? " " + cls : ""), label);
+    a.href = href;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    a.setAttribute("role", "menuitem");
+    return a;
+  }
+  function buildMenu() {
+    menu.innerHTML = "";
+    if (MODE === "host") {
+      // On a phone the bar keeps Comments and this menu; the rest is here.
+      if (shareUrl) {
+        var share = menuLink("Share", shareUrl, "is-narrow");
+        share.onclick = function (e) {
+          closeMenu();
+          openShare.call(share, e);
+        };
+        menu.appendChild(share);
+      }
+      menu.appendChild(menuItem("Hand to your agent", handToAgent, "is-narrow"));
+      menu.appendChild(
+        menuItem("Copy link", function () {
+          copyText(location.href);
+        }),
+      );
+      menu.appendChild(menuItem("Print", printPage));
+    } else {
+      menu.appendChild(
+        menuItem("Move to the next corner", function () {
+          var order = ["br", "bl", "tl", "tr"];
+          dockAt = order[(order.indexOf(dockAt) + 1) % order.length];
+          saveDock();
+          placeDock();
+        }),
+      );
+      menu.appendChild(
+        menuItem(dockTucked ? "Keep on screen" : "Tuck to the edge", function () {
+          dockTucked = !dockTucked;
+          saveDock();
+          placeDock();
+        }),
+      );
     }
+    if (adminUrl) {
+      var admin = menuLink("Open in admin", adminUrl);
+      admin.onclick = closeMenu;
+      menu.appendChild(admin);
+    }
+  }
+  function menuItems() {
+    var out = [];
+    menu.querySelectorAll(".au-menu-item").forEach(function (n) {
+      if (n.offsetParent !== null || n.getClientRects().length) out.push(n);
+    });
+    return out;
+  }
+  function openMenu() {
+    buildMenu();
+    menu.classList.add("is-on");
+    showTop(menu);
+    moreBtn.setAttribute("aria-expanded", "true");
+    // Under the control, or above it when there is no room below.
+    var r = moreBtn.getBoundingClientRect(),
+      w = menu.offsetWidth,
+      h = menu.offsetHeight,
+      top = r.bottom + 6;
+    if (top + h > innerHeight - 8) top = Math.max(8, r.top - h - 6);
+    menu.style.left =
+      Math.min(Math.max(8, r.right - w), Math.max(8, innerWidth - w - 8)) + "px";
+    menu.style.top = top + "px";
+    var items = menuItems();
+    if (items[0]) items[0].focus();
+    document.addEventListener("pointerdown", menuAway, true);
+    document.addEventListener("keydown", menuKey, true);
+    // A click inside the frame never reaches this document; losing focus does.
+    addEventListener("blur", closeMenu);
+  }
+  function closeMenu() {
+    if (!menu.classList.contains("is-on")) return;
+    menu.classList.remove("is-on");
+    hideTop(menu);
+    moreBtn.setAttribute("aria-expanded", "false");
+    document.removeEventListener("pointerdown", menuAway, true);
+    document.removeEventListener("keydown", menuKey, true);
+    removeEventListener("blur", closeMenu);
+  }
+  function menuAway(e) {
+    var path = e.composedPath ? e.composedPath() : [e.target];
+    if (path.indexOf(menu) >= 0 || path.indexOf(moreBtn) >= 0) return;
+    closeMenu();
+  }
+  function menuKey(e) {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      closeMenu();
+      moreBtn.focus();
+      return;
+    }
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    var items = menuItems();
+    if (!items.length) return;
+    var at = items.indexOf(root.activeElement || document.activeElement);
+    e.preventDefault();
+    items[
+      (at + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length
+    ].focus();
+  }
+
+  // ---- the dock (dock mode) ----
+  // One object instead of three. It starts bottom-right, moves out of the
+  // way of the page's own fixed controls when nobody has placed it, can be
+  // dragged to any corner, and can be tucked to a small tab on the edge.
+  var dock = el("div", "au-dock");
+  var grip = el("span", "au-grip");
+  grip.innerHTML = ICON.grip;
+  grip.title = "Drag to move";
+  var tab = el("button", "au-tab");
+  tab.type = "button";
+  tab.title = "Show comments";
+  tab.setAttribute("aria-label", "Show comments");
+  tab.appendChild(icon("comment"));
+  var tabBadge = el("span", "au-badge", "");
+  tabBadge.style.display = "none";
+  tab.appendChild(tabBadge);
+  tab.onclick = open;
+  dock.dataset.auWidget = tab.dataset.auWidget = "1";
+  var dockKey = "au_dock_" + artifactKey;
+  var dockAt = "br"; // b|t + r|l
+  var dockTucked = false;
+  var dockChosen = false; // placed by the viewer: never moved for them again
+  try {
+    var savedDock = JSON.parse(localStorage.getItem(dockKey) || "null");
+    if (savedDock && /^[bt][rl]$/.test(savedDock.at)) {
+      dockAt = savedDock.at;
+      dockTucked = !!savedDock.tucked;
+      dockChosen = true;
+    }
+  } catch (e) {}
+  function saveDock() {
+    dockChosen = true;
+    try {
+      localStorage.setItem(
+        dockKey,
+        JSON.stringify({ at: dockAt, tucked: dockTucked }),
+      );
+    } catch (e) {}
+  }
+  // Tucked means out of the way until it is used: the dock comes back while
+  // the panel is open and returns to the edge when it closes.
+  function placeDock() {
+    if (MODE !== "dock") return;
+    var show = !dockTucked || panel.classList.contains("is-open");
+    dock.className = "au-dock at-" + dockAt + (agentSeen ? " is-compact" : "");
+    dock.style.left = dock.style.top = "";
+    dock.style.right = dock.style.bottom = "";
+    dock.style.display = show ? "" : "none";
+    tab.className = "au-tab at-" + dockAt + (show ? "" : " is-on");
+    if (show) {
+      hideTop(tab);
+      showTop(dock);
+    } else {
+      hideTop(dock);
+      showTop(tab);
+    }
+    closeMenu();
+  }
+  dock.addEventListener("pointerdown", function (e) {
+    if (e.button || (e.target.closest && e.target.closest("button,a"))) return;
+    var r = dock.getBoundingClientRect();
+    var dx = e.clientX - r.left,
+      dy = e.clientY - r.top,
+      sx = e.clientX,
+      sy = e.clientY,
+      moved = false;
+    function onMove(ev) {
+      if (!moved && Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) < 5)
+        return;
+      if (!moved) {
+        moved = true;
+        closeMenu();
+        dock.classList.add("is-dragging");
+        document.documentElement.classList.add("au-dragging");
+      }
+      dock.style.left =
+        Math.min(Math.max(4, ev.clientX - dx), innerWidth - r.width - 4) + "px";
+      dock.style.top =
+        Math.min(Math.max(4, ev.clientY - dy), innerHeight - r.height - 4) +
+        "px";
+      dock.style.right = dock.style.bottom = "auto";
+    }
+    function onUp() {
+      document.removeEventListener("pointermove", onMove);
+      document.removeEventListener("pointerup", onUp);
+      document.removeEventListener("pointercancel", onUp);
+      document.documentElement.classList.remove("au-dragging");
+      if (!moved) return;
+      // Snap to the corner of the quadrant it was dropped in.
+      var c = dock.getBoundingClientRect();
+      dockAt =
+        (c.top + c.height / 2 > innerHeight / 2 ? "b" : "t") +
+        (c.left + c.width / 2 > innerWidth / 2 ? "r" : "l");
+      saveDock();
+      placeDock();
+    }
+    e.preventDefault();
+    document.addEventListener("pointermove", onMove);
+    document.addEventListener("pointerup", onUp);
+    document.addEventListener("pointercancel", onUp);
   });
-  mo.observe(document.documentElement, { childList: true });
-  // Ride into the fullscreen element so we stay visible there too.
-  document.addEventListener("fullscreenchange", function () {
-    (document.fullscreenElement || document.documentElement).appendChild(host);
-    showTop(btn);
-    promoteAll();
-  });
+  // Is something of the page's own pinned where the dock would sit? Fixed
+  // and sticky boxes only (a chat button, a bottom action bar, a sticky
+  // header), and not a full-page wrapper that merely happens to be fixed.
+  function cornerBusy(at) {
+    if (!document.elementsFromPoint) return false;
+    var w = dock.offsetWidth || 260,
+      h = dock.offsetHeight || 40,
+      m = 18;
+    var cx = at.charAt(1) === "r" ? innerWidth - m - w / 2 : m + w / 2;
+    var cy = at.charAt(0) === "b" ? innerHeight - m - h / 2 : m + h / 2;
+    var xs = [cx - w / 2 + 8, cx, cx + w / 2 - 8];
+    var limit = innerWidth * innerHeight * 0.4;
+    for (var i = 0; i < xs.length; i++) {
+      var els = document.elementsFromPoint(xs[i], cy);
+      for (var j = 0; j < els.length && j < 12; j++) {
+        var n = els[j];
+        if (
+          insideWidget(n) ||
+          n === document.documentElement ||
+          n === document.body
+        )
+          continue;
+        var pos = getComputedStyle(n).position;
+        if (pos !== "fixed" && pos !== "sticky") continue;
+        var r = n.getBoundingClientRect();
+        if (r.width * r.height < limit) return true;
+      }
+    }
+    return false;
+  }
+  function avoidPageControls() {
+    if (MODE !== "dock" || dockChosen || dockTucked) return;
+    if (dock.classList.contains("is-dragging")) return;
+    var order = ["br", "bl", "tr", "tl"];
+    var free = "br"; // every corner taken: stay where people expect it
+    for (var i = 0; i < order.length; i++)
+      if (!cornerBusy(order[i])) {
+        free = order[i];
+        break;
+      }
+    if (free !== dockAt) {
+      dockAt = free;
+      placeDock();
+    }
+  }
+
+  // ---- the bar (host mode) ----
+  var colEl = null; // the comments column beside the frame
+  var frame = null;
+  var metaEl = null;
+  var versionLabel = ""; // members: "v3 of 5"
+  var frameHeight = 0; // the page's full height, for printing
+  var helloSinceLoad = false;
+  var GATE_LABEL = {
+    public: "Anyone with the link",
+    email: "Anyone who leaves an email",
+    verified_email: "Anyone who verifies their email",
+    allowlist: "Only people you add",
+  };
+  function renderMeta() {
+    if (!metaEl) return;
+    var when = CFG.publishedAt ? "published " + agoLabel(CFG.publishedAt) : "";
+    var text = versionLabel
+      ? versionLabel + (when ? " · " + when : "")
+      : when.charAt(0).toUpperCase() + when.slice(1);
+    metaEl.textContent = text;
+    metaEl.hidden = !text;
+  }
+  // Members see who can open the page, one click from changing it.
+  function mountAccessChip() {
+    var label = GATE_LABEL[CFG.gateLevel];
+    if (!label || !metaEl) return;
+    var chip = el("a", "au-bar-chip");
+    chip.appendChild(icon("lock"));
+    chip.appendChild(el("span", "", label));
+    chip.href = shareUrl;
+    chip.target = "_blank";
+    chip.rel = "noopener noreferrer";
+    chip.title = "Who can open this. Change it in Share.";
+    chip.onclick = openShare;
+    metaEl.parentNode.appendChild(chip);
+  }
+  function mountBar() {
+    var barHost = document.getElementById("au-bar");
+    colEl = document.getElementById("au-col");
+    frame = document.getElementById("au-frame");
+    var bar = el("div", "au-bar");
+    var id = el("div", "au-bar-id");
+    var brand = el("span", "au-bar-mark");
+    brand.innerHTML = ICON.brand;
+    var title = el("span", "au-bar-title", String(CFG.title || ""));
+    title.title = String(CFG.title || "");
+    metaEl = el("span", "au-bar-meta", "");
+    id.appendChild(brand);
+    id.appendChild(title);
+    id.appendChild(metaEl);
+    bar.appendChild(id);
+    bar.appendChild(controls);
+    barHost.classList.add("au-root");
+    barHost.appendChild(bar);
+    colEl.className = "au-root au-col";
+    colEl.appendChild(panel);
+    root.appendChild(banner);
+    root.appendChild(menu);
+    [banner, menu].forEach(popover);
+    renderMeta();
+    setInterval(renderMeta, 60000);
+    addEventListener("message", onFrameMessage);
+    // A page with no copy of the widget (a PDF, an image): follow it anyway
+    // where the browser lets us read the frame's address.
+    frame.addEventListener("load", function () {
+      // A page that carries the widget says hello before it finishes
+      // loading. Silence means this document has none, whatever the last
+      // one said (its goodbye is not guaranteed to arrive).
+      var spoke = helloSinceLoad;
+      helloSinceLoad = false;
+      if (spoke) return;
+      pageReady = false;
+      try {
+        var l = frame.contentWindow.location;
+        var doc = frame.contentDocument;
+        if (
+          onFrameNav({
+            path: l.pathname,
+            search: l.search,
+            hash: l.hash,
+            title: doc ? doc.title : "",
+          })
+        ) {
+          renderList(allComments);
+          renderPins();
+        }
+      } catch (e) {}
+    });
+    // Printing means the page, not the bar around it.
+    addEventListener("keydown", function (e) {
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        !e.shiftKey &&
+        !e.altKey &&
+        String(e.key).toLowerCase() === "p"
+      ) {
+        e.preventDefault();
+        printPage();
+      }
+    });
+    // The browser's own Print prints this document: give the frame the
+    // page's full height for the duration (shell CSS does the rest).
+    addEventListener("beforeprint", function () {
+      if (frameHeight > 0) frame.style.height = frameHeight + "px";
+    });
+    addEventListener("afterprint", function () {
+      frame.style.height = "";
+    });
+  }
+  function printPage() {
+    try {
+      frame.contentWindow.focus();
+      frame.contentWindow.print();
+    } catch (e) {
+      toPage("print");
+    }
+  }
+
+  // ---- host <-> page ----
+  // Messages are {au:1, key, type, ...}. Each end checks who is speaking
+  // (the window and its origin) and which artifact it speaks for.
+  function postDown(type, d) {
+    var m = { au: 1, key: artifactKey, type: type };
+    for (var k in d || {}) m[k] = d[k];
+    try {
+      frame.contentWindow.postMessage(m, frameOrigin);
+    } catch (e) {}
+  }
+  function navigateFrame(path) {
+    pageReady = false;
+    try {
+      frame.contentWindow.location.href = path;
+    } catch (e) {
+      frame.src = path;
+    }
+  }
+  function part(v, lead) {
+    v = typeof v === "string" ? v : "";
+    return v.charAt(0) === lead ? v : "";
+  }
+  // The frame moved: make the tab's address and title say so, so a reload or
+  // a copied link lands on the same page. True when the page itself changed.
+  function onFrameNav(d) {
+    var path = part(d.path, "/");
+    if (!basePath || path.indexOf(basePath) !== 0) return false;
+    var moved = !samePath(path, framePath);
+    framePath = path;
+    var url = path + part(d.search, "?") + part(d.hash, "#");
+    if (url !== location.pathname + location.search + location.hash) {
+      try {
+        history.replaceState(history.state, "", url);
+      } catch (e) {}
+    }
+    document.title =
+      (typeof d.title === "string" && d.title) || String(CFG.title || "");
+    return moved;
+  }
+  function onFrameMessage(e) {
+    if (!frame || e.source !== frame.contentWindow || e.origin !== frameOrigin)
+      return;
+    var m = e.data;
+    if (!m || m.au !== 1 || typeof m.type !== "string") return;
+    if (m.type === "hello") {
+      // Another artifact's page ended up in this frame: give it its own tab.
+      if (m.key !== artifactKey) {
+        var to = part(m.path, "/");
+        if (to && to.charAt(1) !== "/")
+          location.replace(to + part(m.search, "?") + part(m.hash, "#"));
+        return;
+      }
+      pageReady = true;
+      helloSinceLoad = true;
+      postDown("welcome");
+      onFrameNav(m);
+      frameHeight = Number(m.height) || 0;
+      onPageReady();
+      return;
+    }
+    if (m.key !== artifactKey || !pageReady) return;
+    if (m.type === "nav") {
+      if (onFrameNav(m)) {
+        renderList(allComments);
+        renderPins();
+      }
+    } else if (m.type === "bye") pageReady = false;
+    else if (m.type === "height") frameHeight = Number(m.height) || 0;
+    else uiEvent(m.type, m);
+  }
+  // A new document in the frame knows nothing: tell it everything again.
+  function onPageReady() {
+    health = {};
+    renderList(allComments);
+    renderPins();
+    if (selecting) postDown("pick", { on: true });
+    if (pendingFocus !== null) {
+      var c = commentById(pendingFocus);
+      pendingFocus = null;
+      var t = c && parse(c.target_json);
+      // Only when the frame is on the comment's page: never navigate twice.
+      if (c && t && (!t.path || samePath(t.path, currentPath())))
+        focusComment(c);
+    } else markSync();
+  }
+
+  // ---- inside the frame ----
+  var welcomed = false;
+  function postUp(type, d) {
+    if (!welcomed && type !== "hello") return;
+    var m = { au: 1, key: artifactKey, type: type };
+    for (var k in d || {}) m[k] = d[k];
+    try {
+      window.parent.postMessage(m, shellOrigin);
+    } catch (e) {}
+  }
+  function docHeight() {
+    var de = document.documentElement,
+      b = document.body;
+    return Math.max(de ? de.scrollHeight : 0, b ? b.scrollHeight : 0);
+  }
+  function pageInfo() {
+    return {
+      path: location.pathname,
+      search: location.search,
+      hash: location.hash,
+      title: document.title,
+      height: docHeight(),
+    };
+  }
+  // A link that leaves the artifact leaves the frame too: most sites refuse
+  // to load inside one, and the bar should not sit over somebody else's page.
+  function outbound(e) {
+    if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    var n = (e.composedPath && e.composedPath()[0]) || e.target;
+    var a = n && n.closest ? n.closest("a[href]") : null;
+    if (!a || a.hasAttribute("download")) return;
+    var tgt = String(a.getAttribute("target") || "").toLowerCase();
+    if (tgt && tgt !== "_self") return;
+    var u;
+    try {
+      u = new URL(a.getAttribute("href"), document.baseURI);
+    } catch (x) {
+      return;
+    }
+    if (u.protocol !== "http:" && u.protocol !== "https:") return;
+    if (
+      u.origin === location.origin &&
+      basePath &&
+      u.pathname.indexOf(basePath) === 0
+    )
+      return;
+    a.setAttribute("target", "_top");
+  }
+  function runPageAgent() {
+    addEventListener("message", function (e) {
+      if (e.source !== window.parent || e.origin !== shellOrigin) return;
+      var m = e.data;
+      if (!m || m.au !== 1 || m.key !== artifactKey) return;
+      if (typeof m.type !== "string") return;
+      if (m.type === "welcome") welcomed = true;
+      else if (welcomed) pageCommand(m.type, m);
+    });
+    // The shell listens before it starts the frame; the repeats cover a
+    // shell that was slow to wake. Unanswered, this copy stays silent.
+    function hello() {
+      if (!welcomed) postUp("hello", pageInfo());
+    }
+    hello();
+    setTimeout(hello, 400);
+    setTimeout(hello, 1500);
+    // Back from the back/forward cache: the shell forgot this page.
+    addEventListener("pageshow", function (e) {
+      if (!e.persisted) return;
+      welcomed = false;
+      hello();
+    });
+    addEventListener("pagehide", function () {
+      postUp("bye");
+    });
+    function nav() {
+      postUp("nav", pageInfo());
+    }
+    addEventListener("hashchange", nav);
+    addEventListener("popstate", nav);
+    // Client-side routers move without loading a page.
+    ["pushState", "replaceState"].forEach(function (name) {
+      var orig = history[name];
+      if (typeof orig !== "function") return;
+      history[name] = function () {
+        var out = orig.apply(this, arguments);
+        setTimeout(nav, 0);
+        return out;
+      };
+    });
+    var titleNode = document.querySelector("title");
+    if (titleNode && window.MutationObserver)
+      new MutationObserver(nav).observe(titleNode, {
+        childList: true,
+        characterData: true,
+        subtree: true,
+      });
+    var lastHeight = 0,
+      heightTimer = null;
+    function height() {
+      clearTimeout(heightTimer);
+      heightTimer = setTimeout(function () {
+        var h = docHeight();
+        if (h === lastHeight) return;
+        lastHeight = h;
+        postUp("height", { height: h });
+      }, 500);
+    }
+    if (window.ResizeObserver)
+      new ResizeObserver(height).observe(document.documentElement);
+    addEventListener("load", height);
+    document.addEventListener("click", outbound, true);
+    // Ctrl/Cmd+P prints this page rather than the bar around it, unless the
+    // page handles the shortcut itself.
+    addEventListener("keydown", function (e) {
+      if (e.defaultPrevented) return;
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        !e.shiftKey &&
+        !e.altKey &&
+        String(e.key).toLowerCase() === "p"
+      ) {
+        e.preventDefault();
+        window.print();
+      }
+    });
+    keepHostLast(null);
+  }
+
+  // ---- start ----
+  if (MODE === "host") {
+    // A page that refuses to be framed sends the tab to its own address,
+    // which is this shell again, forever. Five loads in four seconds is
+    // that loop: ask the server to stop framing this artifact for a while
+    // (see BARE_COOKIE in shell.ts) and load the page on its own.
+    try {
+      var loopKey = "au_shell_" + artifactKey,
+        nowMs = Date.now(),
+        loads = JSON.parse(sessionStorage.getItem(loopKey) || "[]").filter(
+          function (t) {
+            return nowMs - t < 4000;
+          },
+        );
+      loads.push(nowMs);
+      sessionStorage.setItem(loopKey, JSON.stringify(loads));
+      if (loads.length >= 5 && basePath) {
+        sessionStorage.removeItem(loopKey);
+        document.cookie =
+          "au_bare=1; Path=" + basePath + "; Max-Age=1800; Secure; SameSite=Lax";
+        location.reload();
+        return;
+      }
+    } catch (e) {}
+    mountBar();
+  } else {
+    dock.appendChild(grip);
+    dock.appendChild(controls);
+    root.appendChild(banner);
+    root.appendChild(panel);
+    root.appendChild(dock);
+    root.appendChild(tab);
+    root.appendChild(menu);
+    [dock, tab, panel, banner, menu].forEach(popover);
+    placeDock();
+    keepHostLast(promoteAll);
+    // Twice: once early, once after late-mounting app chrome has settled.
+    setTimeout(avoidPageControls, 300);
+    addEventListener("load", function () {
+      setTimeout(avoidPageControls, 800);
+    });
+  }
 
   mountShare();
   renderTarget();
   loadOutbox();
-  // prime the badge even while the panel is closed.
+  // prime the count even while the panel is closed.
   load();
   // resume any unsent comments from a previous page view.
   drain();
   handleDeepLink();
-  // surface the agent CTA shortly after load (unless dismissed / panel open).
-  setTimeout(showCta, 1500);
+  // Members see which version this is in the bar without opening the panel.
+  if (MODE === "host" && shareUrl) loadVersions();
 
   function STYLES() {
     return [
-      ':host{font:13px ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#17201d;letter-spacing:0;line-height:1.4}',
+      // :host on the artifact's page (shadow root); .au-root in the shell.
+      ':host,.au-root{font:13px ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#17201d;letter-spacing:0;line-height:1.4}',
       "*{box-sizing:border-box}",
       // The hidden attribute must always win: several containers set their
       // own display (flex/grid), which silently overrides the UA default and
@@ -2514,8 +3371,68 @@
       "[hidden]{display:none!important}",
       "button{font:inherit;color:inherit}",
       "[popover]{position:fixed;inset:auto;margin:0;padding:0;border:0;overflow:visible;background:transparent;width:auto;height:auto;max-width:none;max-height:none}",
-      ".au-launch{position:fixed;right:18px;bottom:18px;z-index:2147483647;display:flex;align-items:center;gap:8px;border:0;border-radius:8px;background:#12383b;color:#fff;padding:10px 14px;font-weight:750;box-shadow:0 10px 30px rgba(0,0,0,.2);cursor:pointer}",
-      ".au-badge{min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:#f3a712;color:#1b1206;font-size:12px;font-weight:800;display:inline-flex;align-items:center;justify-content:center}",
+      ".au-badge{min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:#f3a712;color:#231a00;font-size:11px;font-weight:800;display:inline-flex;align-items:center;justify-content:center}",
+      // ---- the controls, shared by the bar and the dock ----
+      ".au-ic{display:inline-flex;flex:none}",
+      ".au-ic svg{width:16px;height:16px;display:block;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}",
+      ".au-controls{display:flex;align-items:center;gap:4px;flex:none}",
+      ".au-cbtn{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px;border:0;border-radius:7px;background:transparent;color:inherit;font:inherit;font-weight:600;white-space:nowrap;text-decoration:none;cursor:pointer}",
+      ".au-cbtn.is-icon{width:30px;padding:0;justify-content:center}",
+      ".au-cbtn.is-icon .au-cbtn-label{display:none}",
+      ".au-cbtn:active{transform:translateY(1px)}",
+      ".au-cbtn:focus-visible,.au-tab:focus-visible,.au-bar-chip:focus-visible,.au-menu-item:focus-visible{outline:2px solid #2a7d82;outline-offset:1px}",
+      // ---- the bar (shell) ----
+      ".au-bar{display:flex;align-items:center;gap:10px;height:43px;padding:0 10px 0 12px;min-width:0;color:#12383b}",
+      ".au-bar-id{display:flex;align-items:center;gap:9px;min-width:0;flex:1 1 auto}",
+      ".au-bar-mark{display:inline-flex;flex:none}",
+      ".au-bar-mark svg{width:20px;height:20px;display:block;fill:none;stroke-linecap:round}",
+      ".au-bar-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:650;color:#17201d}",
+      ".au-bar-meta{flex:none;white-space:nowrap;color:#5c6b66}",
+      ".au-bar-chip{display:inline-flex;align-items:center;gap:5px;flex:none;height:26px;padding:0 9px 0 7px;border:1px solid #c9d5d1;border-radius:13px;background:#fafcfb;color:#3a4a45;white-space:nowrap;text-decoration:none}",
+      ".au-bar-chip:hover{border-color:#9fb4ae;background:#fff}",
+      ".au-bar-chip .au-ic svg{width:14px;height:14px}",
+      ".au-bar .au-cbtn:hover{background:#dfe8e5}",
+      ".au-bar .au-cbtn-comments{background:#12383b;color:#fff;padding:0 11px}",
+      ".au-bar .au-cbtn-comments:hover{background:#0e2d30}",
+      '.au-bar .au-cbtn-comments[aria-expanded="true"]{background:#0c585b}',
+      '.au-bar .au-cbtn-more[aria-expanded="true"]{background:#dfe8e5}',
+      // The comments column: beside the frame, which narrows to make room.
+      ".au-col{display:none;flex:0 0 min(420px,46vw);min-width:0;background:#fff;border-left:1px solid #c9d5d1}",
+      ".au-col.is-open{display:flex}",
+      ".au-col .au-panel{position:relative;inset:auto;display:flex;width:100%;height:100%;max-height:none;border:0;border-radius:0;box-shadow:none;z-index:auto}",
+      ".au-col .au-head{cursor:default;touch-action:auto}",
+      ".au-layer .au-banner{top:56px}",
+      // ---- the dock (on the artifact's own page) ----
+      ".au-dock{position:fixed;z-index:2147483647;display:flex;align-items:center;height:40px;padding:0 4px;border-radius:12px;background:#12383b;color:#fff;box-shadow:0 8px 24px rgba(8,30,32,.28),0 0 0 1px rgba(255,255,255,.08);touch-action:none;user-select:none;-webkit-user-select:none}",
+      ".au-dock.at-br{right:18px;bottom:18px}",
+      ".au-dock.at-bl{left:18px;bottom:18px}",
+      ".au-dock.at-tr{right:18px;top:18px}",
+      ".au-dock.at-tl{left:18px;top:18px}",
+      ".au-dock.is-dragging{cursor:grabbing;box-shadow:0 14px 34px rgba(8,30,32,.36),0 0 0 1px rgba(255,255,255,.12)}",
+      ".au-grip{display:flex;align-items:center;justify-content:center;flex:none;width:16px;height:32px;color:rgba(255,255,255,.4);cursor:grab}",
+      ".au-grip svg{width:8px;height:16px;display:block}",
+      ".au-dock .au-cbtn{height:32px;border-radius:8px}",
+      '.au-dock .au-cbtn:hover,.au-dock .au-cbtn[aria-expanded="true"]{background:rgba(255,255,255,.14)}',
+      ".au-dock .au-cbtn-more{color:rgba(255,255,255,.66)}",
+      // A hairline between the groups: comments | share | agent, more.
+      ".au-dock .au-cbtn-share,.au-dock .au-cbtn-agent{position:relative;margin-left:5px}",
+      ".au-dock .au-cbtn-share::before,.au-dock .au-cbtn-agent::before{content:'';position:absolute;left:-5px;top:7px;width:1px;height:18px;background:rgba(255,255,255,.18)}",
+      ".au-dock.is-compact .au-cbtn-agent{width:32px;padding:0;justify-content:center}",
+      ".au-dock.is-compact .au-cbtn-agent .au-cbtn-label{display:none}",
+      // Tucked: a small tab on the edge nearest the dock's corner.
+      ".au-tab{position:fixed;z-index:2147483647;display:none;align-items:center;gap:5px;height:34px;padding:0 8px 0 9px;border:0;background:#12383b;color:#fff;box-shadow:0 6px 18px rgba(8,30,32,.25);cursor:pointer}",
+      ".au-tab.is-on{display:flex}",
+      ".au-tab.at-br,.au-tab.at-tr{right:0;border-radius:9px 0 0 9px}",
+      ".au-tab.at-bl,.au-tab.at-tl{left:0;border-radius:0 9px 9px 0}",
+      ".au-tab.at-br,.au-tab.at-bl{bottom:96px}",
+      ".au-tab.at-tr,.au-tab.at-tl{top:96px}",
+      ".au-tab:hover{background:#0e2d30}",
+      // ---- the menu behind "More" ----
+      ".au-menu{position:fixed;z-index:2147483647;display:none;min-width:200px;padding:5px;background:#fff;color:#17201d;border:1px solid #c9d5d1;border-radius:10px;box-shadow:0 14px 40px rgba(8,30,32,.22)}",
+      ".au-menu.is-on{display:block}",
+      ".au-menu-item{display:flex;align-items:center;width:100%;min-height:34px;padding:0 10px;border:0;border-radius:6px;background:transparent;color:inherit;font:inherit;font-weight:600;text-align:left;text-decoration:none;cursor:pointer}",
+      ".au-menu-item:hover,.au-menu-item:focus-visible{background:#eef4f2}",
+      ".au-menu-item.is-narrow{display:none}",
       // Height is viewport-proportional so the panel shrinks before it can
       // dominate short viewports (scaled Mac/Windows displays); max-height
       // guards the 320px floor on windows shorter than the floor itself.
@@ -2526,14 +3443,11 @@
       ".au-title{font-weight:800}",
       ".au-tools{display:flex;gap:6px}",
       ".au-icon{border:0;background:#eef4f2;color:#24312d;border-radius:6px;min-width:32px;height:32px;cursor:pointer;font-size:14px}",
-      ".au-agentbtn{display:inline-flex;align-items:center;gap:6px;padding:0 10px;width:auto}",
-      ".au-agentbtn-label{font-size:12px;font-weight:700;color:#24312d}",
       ".au-icon:hover{background:#dfe9e6}",
-      ".au-admin{display:inline-flex;align-items:center;padding:0 10px;text-decoration:none;font-weight:800;font-size:12px;color:#0c585b}",
-      ".au-toolbar{flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-bottom:1px solid #eef2f1}",
+      ".au-toolbar{flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 8px;padding:10px 12px;border-bottom:1px solid #eef2f1}",
       ".au-dot{color:#b8c4bf}",
       ".au-scope{display:inline-flex;border:1px solid #cdd9d5;border-radius:7px;overflow:hidden}",
-      ".au-seg{border:0;background:#fff;color:#3a4a45;padding:6px 10px;cursor:pointer;font-weight:700}",
+      ".au-seg{border:0;background:#fff;color:#3a4a45;padding:6px 10px;cursor:pointer;font-weight:700;white-space:nowrap}",
       ".au-seg.is-on{background:#12383b;color:#fff}",
       ".au-checks{display:inline-flex;align-items:center;gap:12px}",
       ".au-check{display:inline-flex;align-items:center;gap:6px;color:#52625d;font-weight:600;white-space:nowrap;line-height:1;align-self:center}",
@@ -2659,13 +3573,6 @@
       ".au-pin{position:fixed;display:none;align-items:center;justify-content:center;z-index:2147483646;min-width:22px;height:22px;padding:0 5px;border:2px solid #fff;border-radius:11px;background:#12686d;color:#fff;font-size:12px;font-weight:800;cursor:pointer;box-shadow:0 3px 10px rgba(0,0,0,.3);pointer-events:auto}",
       ".au-pin:hover{background:#0c585b;transform:scale(1.08)}",
       "button:focus-visible,input:focus-visible{outline:2px solid #2a7d82;outline-offset:1px}",
-      ".au-launch:hover{background:#0e2d30}",
-      ".au-share{position:fixed;right:132px;bottom:18px;z-index:2147483647;display:flex;align-items:center;border:1px solid #c3d0cc;border-radius:8px;background:#fff;color:#12383b;padding:0 14px;min-height:38px;font-weight:750;text-decoration:none;box-shadow:0 10px 30px rgba(0,0,0,.16);cursor:pointer}",
-      ".au-share:hover{background:#eef4f2}",
-      ".au-share:active{transform:translateY(1px)}",
-      ".au-share:focus-visible{outline:2px solid #0c585b;outline-offset:2px}",
-      ".au-panel.is-publisher .au-agentbtn-label{display:none}",
-      ".au-launch:active{transform:translateY(1px)}",
       ".au-icon:active{background:#cfdedb}",
       ".au-seg:hover:not(.is-on){background:#eef4f2}",
       ".au-action:hover{background:#eef5f3;border-color:#9fb4ae}",
@@ -2694,20 +3601,21 @@
       ".au-banner-cancel{border:0;background:rgba(255,255,255,.16);color:#fff;border-radius:999px;padding:6px 12px;font-weight:800;cursor:pointer}",
       ".au-toast{position:fixed;left:50%;bottom:74px;transform:translateX(-50%) translateY(8px);z-index:2147483647;background:#1b2420;color:#fff;border-radius:8px;padding:10px 14px;font-weight:700;box-shadow:0 12px 30px rgba(0,0,0,.3);opacity:0;pointer-events:none;transition:opacity .18s,transform .18s}",
       ".au-toast.is-on{opacity:1;transform:translateX(-50%) translateY(0)}",
-      ".au-cta{position:fixed;right:18px;bottom:70px;z-index:2147483647;display:none;align-items:stretch;max-width:300px;background:#12383b;color:#fff;border-radius:12px;box-shadow:0 12px 34px rgba(0,0,0,.28);overflow:hidden}",
-      ".au-cta.is-on{display:flex;animation:au-cta-in .35s ease-out,au-cta-bob 3.4s ease-in-out .7s infinite}",
-      ".au-cta-main{border:0;background:transparent;color:#fff;font:inherit;font-weight:750;font-size:13px;line-height:1.25;text-align:left;padding:11px 4px 11px 14px;cursor:pointer}",
-      ".au-cta-main:hover{background:rgba(255,255,255,.07)}",
-      ".au-cta-x{border:0;background:transparent;color:#9fc9c4;font-size:12px;padding:0 11px;cursor:pointer}",
-      ".au-cta-x:hover{color:#fff}",
-      "@keyframes au-cta-in{from{opacity:0;transform:translateY(10px) scale(.96)}to{opacity:1;transform:translateY(0) scale(1)}}",
-      "@keyframes au-cta-bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}",
       // Mobile: the panel becomes a bottom sheet (dvh keeps it above the keyboard).
       // Mobile bottom sheet. No fake drag handle (no drag gesture exists), the
       // toolbar wraps deliberately, and link actions get real touch targets.
-      "@media (max-width:640px){.au-panel{left:0;right:0;bottom:0;top:auto;width:100%;height:82dvh;max-height:82dvh;border-radius:16px 16px 0 0;border-bottom:0}.au-head{padding-top:6px}.au-launch{right:12px;bottom:12px}.au-share{bottom:12px}.au-cta{right:12px;bottom:64px;max-width:calc(100vw - 24px)}.au-banner{left:8px;right:8px;max-width:none}.au-toolbar{flex-wrap:wrap;row-gap:6px}.au-scope{flex:0 0 auto}.au-link{min-height:44px;display:inline-flex;align-items:center;padding:0 10px}.au-icon{min-width:44px;height:44px}.au-agentbtn-label{display:none}.au-seg{padding:10px 12px}}",
+      "@media (max-width:640px){.au-panel{left:0;right:0;bottom:0;top:auto;width:100%;height:82dvh;max-height:82dvh;border-radius:16px 16px 0 0;border-bottom:0}.au-head{padding-top:6px}.au-banner{left:8px;right:8px;max-width:none}.au-toolbar{flex-wrap:wrap;row-gap:6px}.au-scope{flex:0 0 auto}.au-link{min-height:44px;display:inline-flex;align-items:center;padding:0 10px}.au-icon{min-width:44px;height:44px}.au-seg{padding:10px 12px}" +
+        // The dock keeps its icons and the count; names live in the labels.
+        ".au-dock.at-br{right:12px;bottom:12px}.au-dock.at-bl{left:12px;bottom:12px}.au-dock.at-tr{right:12px;top:12px}.au-dock.at-tl{left:12px;top:12px}.au-dock .au-cbtn{width:36px;height:36px;padding:0;justify-content:center}.au-dock .au-cbtn-comments{width:auto;padding:0 9px}.au-dock .au-cbtn-label{display:none}.au-dock{height:44px}.au-grip{height:36px}" +
+        // The bar keeps the title, Comments and the menu; the rest moves in.
+        ".au-bar{gap:6px;padding:0 6px 0 10px}.au-bar .au-cbtn{height:34px}.au-bar .au-cbtn.is-icon{width:34px}.au-bar .au-cbtn-comments .au-cbtn-label,.au-bar .au-cbtn-share,.au-bar .au-cbtn-agent{display:none}.au-menu-item{min-height:44px}.au-menu-item.is-narrow{display:flex}" +
+        // The comments column becomes a sheet over the page.
+        ".au-col.is-open{position:fixed;left:0;right:0;bottom:0;z-index:20;height:82dvh;border-left:0;border-radius:16px 16px 0 0;box-shadow:0 -12px 40px rgba(8,30,32,.25);overflow:hidden}.au-col .au-panel{height:100%;max-height:none}}",
+      // The bar sheds detail before it sheds controls.
+      "@media (max-width:1040px){.au-bar-chip{display:none}}",
+      "@media (max-width:860px){.au-bar-meta{display:none}.au-bar .au-cbtn-agent .au-cbtn-label{display:none}.au-bar .au-cbtn-agent{width:30px;padding:0;justify-content:center}}",
       // Respect reduced-motion preferences.
-      "@media (prefers-reduced-motion:reduce){.au-mark.au-pulse,.au-skel-line,.au-panel.is-busy .au-loadbar,.au-pin:hover,.au-cta.is-on,.au-item.is-pending.au-enter,.au-reply.is-pending.au-enter{animation:none;transition:none}}",
+      "@media (prefers-reduced-motion:reduce){.au-mark.au-pulse,.au-skel-line,.au-panel.is-busy .au-loadbar,.au-pin:hover,.au-cbtn:active,.au-item.is-pending.au-enter,.au-reply.is-pending.au-enter{animation:none;transition:none}}",
     ].join("");
   }
 })();

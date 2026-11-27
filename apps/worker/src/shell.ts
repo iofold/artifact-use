@@ -17,6 +17,7 @@ import type {
   Env,
 } from "./types";
 import { abuseMailto } from "./abuse";
+import { readCookie } from "./auth";
 import { isTrustedOrigin, sharedOriginArtifacts } from "./origins";
 import { injectArtifactMetadata } from "./preview";
 import { topLevelNavigation } from "./viewer-identity";
@@ -53,6 +54,12 @@ export function framedNavigation(request: Request): boolean {
   );
 }
 
+// Set by the shell itself when it keeps getting reloaded within seconds: a
+// page that refuses to be framed sends the tab back to its own address, which
+// is the shell again. The cookie is scoped to the artifact's path and tells
+// the server to stop framing it for a while; the page then gets the dock.
+export const BARE_COOKIE = "au_bare";
+
 // Does this request get the shell instead of the artifact's own HTML?
 // Only a browser tab opening the page. The frame under the bar has to be able
 // to run the artifact, so the shell exists only where artifact HTML is live:
@@ -69,6 +76,7 @@ export function wantsShell(
     request.method === "GET" &&
     topLevelNavigation(request) &&
     !bearerToken(request) &&
+    !readCookie(request, BARE_COOKIE) &&
     (sharedOriginArtifacts(env) || !isTrustedOrigin(request, env))
   );
 }
@@ -93,7 +101,17 @@ export function widgetConfig(
     versionId,
     gateLevel: artifact.gate_level,
     basePath: publicArtifactPath(env, artifact.url_key),
-    ...(shareUrl ? { shareUrl } : {}),
+    // Members only: links onto the trusted origin, nothing else (the widget
+    // may share a realm with the artifact).
+    ...(shareUrl
+      ? {
+          shareUrl,
+          adminUrl: shareUrl.replace(
+            /\/admin\/share\?artifact=.*$/,
+            `/admin?open=${encodeURIComponent(artifact.id)}`,
+          ),
+        }
+      : {}),
     abuseUrl: abuseMailto(env, {
       artifactKey: artifact.url_key,
       artifactUrl: publicArtifactUrl(env, artifact.url_key),
