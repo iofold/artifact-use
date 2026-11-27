@@ -152,11 +152,19 @@ export function renderShell(
   const url = new URL(request.url);
   const src = `${url.pathname}${url.search}`;
   const title = escapeHtml(artifact.title);
+  // A script on this origin sent the tab here and no person asked for it:
+  // not the address bar (`none`), not a click (`Sec-Fetch-User`). That is
+  // what a framed page does when it refuses to be framed and sends the tab
+  // to its own address; the shell counts these to break the loop.
+  const scripted =
+    request.headers.get("Sec-Fetch-Site") === "same-origin" &&
+    !request.headers.get("Sec-Fetch-User");
   const config = {
     ...widgetConfig(env, artifact, version.id, options.shareUrl),
     mode: "host",
     title: artifact.title,
     publishedAt: version.completed_at || version.created_at,
+    ...(scripted ? { scripted: true } : {}),
   };
   // The frame starts on the address in the tab; a #fragment never reaches the
   // server, so one line carries it across (`#au=<id>` is the bar's own).

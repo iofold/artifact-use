@@ -132,10 +132,13 @@ Around the frame:
 - Error pages for framed requests allow same-origin framing.
 - Ctrl/Cmd+P prints the page, not the bar. The browser's own Print gives the
   frame the page's full height for the print.
-- A page that refuses to be framed reloads the tab onto itself. The shell
-  notices five loads in four seconds, sets `au_bare=1` on the artifact's path
-  for 30 minutes, and the server stops framing it; such an artifact should be
-  set to `dock`.
+- A page that refuses to be framed sends the tab to its own address, which
+  is the shell again. The server marks a tab that a script on this origin
+  sent there with nobody asking (`Sec-Fetch-Site: same-origin`, no
+  `Sec-Fetch-User`). Three of those in a row, each within seconds of an
+  untouched shell leaving, and the shell sets `au_bare=1` on the artifact's
+  path for 30 minutes; the server then stops framing it. Such an artifact
+  should be set to `dock`.
 
 The shell holds the same and no more than the widget always did: a link to
 the share sheet and to the admin, for members only. Under
