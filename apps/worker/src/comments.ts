@@ -487,8 +487,11 @@ export async function createComment(
       code: "comment_not_found",
       message: "parent comment not found",
     };
-  const targetJson =
-    commentTargetJson(input.target) || parent?.target_json || null;
+  const targetJson = targetWithinArtifact(
+    env,
+    artifact,
+    commentTargetJson(input.target) || parent?.target_json || null,
+  );
   const pagePath = normalizePagePath(
     env,
     artifact,
@@ -653,7 +656,11 @@ export async function reanchorComment(
   audience: CommentAudience = WORKSPACE_AUDIENCE,
 ): Promise<{ id: number; target_json: string } | "invalid_target" | null> {
   if (!(await visibleComment(env, artifact, id, audience))) return null;
-  const targetJson = commentTargetJson(target);
+  const targetJson = targetWithinArtifact(
+    env,
+    artifact,
+    commentTargetJson(target),
+  );
   if (!targetJson) return "invalid_target";
   const pagePath = normalizePagePath(env, artifact, targetPath(targetJson));
   await env.DB.prepare(
@@ -929,6 +936,31 @@ function commentTargetJson(target: unknown): string | null {
     json = JSON.stringify(clean);
   }
   return json;
+}
+
+// The widget navigates to a target's `path` when its comment is clicked, and
+// the target is whatever the commenter sent. A path under this artifact is
+// kept as captured; anything else (another site, a `javascript:` URL, a path
+// elsewhere on this origin) becomes the artifact's root before it is stored.
+function targetWithinArtifact(
+  env: Env,
+  artifact: Artifact,
+  targetJson: string | null,
+): string | null {
+  if (!targetJson) return targetJson;
+  try {
+    const target = JSON.parse(targetJson) as { path?: unknown };
+    if (!target.path) return targetJson;
+    const base = publicArtifactPath(env, artifact.url_key);
+    const root = base.replace(/\/+$/, "");
+    const path = String(target.path);
+    if ((path === root || path.startsWith(base)) && !path.includes("\\"))
+      return targetJson;
+    target.path = root;
+    return JSON.stringify(target);
+  } catch {
+    return null;
+  }
 }
 
 function targetPath(targetJson: string | null): string | null {

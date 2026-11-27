@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { handleAdminApi } from "../src/admin.ts";
 import { signCreatorToken, signViewerSession } from "../src/auth.ts";
@@ -161,6 +162,81 @@ test("creator-token writes are the agent's, under the token label; viewer writes
     "agent:delegated",
     "human:",
   ]);
+});
+
+test("a target's path can only name a page of this artifact", async () => {
+  // The widget navigates to target.path when the comment is clicked, so a
+  // commenter must not be able to store an address of their choosing there.
+  const { env } = fresh();
+  const token = await viewerToken(env);
+  const stored = async (path: string) => {
+    const res = await widget(env, "POST", token, {
+      body: `path ${path}`,
+      target: { selector: "#x", label: "x", path },
+    });
+    assert.equal(res.status, 200, path);
+    const comment = (await res.json()).comment;
+    return { path: comment.target.path, page: comment.page_path };
+  };
+  for (const hostile of [
+    `javascript:alert(document.domain)//${KEY}/x`,
+    `https://evil.example/go/${KEY}/`,
+    `//evil.example/go/${KEY}/`,
+    `/\\evil.example/go/${KEY}/`,
+    `/go/${KEY}/..\\..\\admin`,
+    "/admin",
+    `/go/other-artifact/`,
+    `data:text/html,<script>alert(1)</script>/${KEY}/`,
+  ]) {
+    assert.deepEqual(
+      await stored(hostile),
+      { path: `/go/${KEY}`, page: `/go/${KEY}` },
+      hostile,
+    );
+  }
+  // Pages of the artifact are kept exactly as captured.
+  for (const own of [`/go/${KEY}/`, `/go/${KEY}/reports/q3.html`, `/go/${KEY}`])
+    assert.equal((await stored(own)).path, own);
+
+  // And the widget refuses anything that is not such a path, including
+  // targets stored before this check existed. The function is lifted out of
+  // the widget source and run as written.
+  const source = await readFile("apps/worker/src/widget/feedback.js", "utf8");
+  const body = /\n  function withinArtifact\(p\) \{[\s\S]*?\n  \}\n/.exec(
+    source,
+  );
+  const strip = /\n  function strip\(p\) \{[\s\S]*?\n  \}\n/.exec(source);
+  assert.ok(body && strip, "withinArtifact and strip are in the widget");
+  const within = (basePath: string) =>
+    new Function(
+      "basePath",
+      "artifactKey",
+      `${strip[0]}${body[0]}return withinArtifact;`,
+    )(basePath, KEY) as (p: string) => boolean;
+  // With the server's base path, and without it (an older config).
+  for (const check of [within(`/go/${KEY}/`), within("")]) {
+    for (const own of [
+      `/go/${KEY}/`,
+      `/go/${KEY}`,
+      `/go/${KEY}/index.html`,
+      `/go/${KEY}/reports/q3.html`,
+    ])
+      assert.equal(check(own), true, own);
+    for (const hostile of [
+      `javascript:alert(document.domain)//${KEY}/x`,
+      `JaVaScRiPt:alert(1)//go/${KEY}/`,
+      `https://evil.example/go/${KEY}/`,
+      `//evil.example/go/${KEY}/`,
+      `/\\evil.example/go/${KEY}/`,
+      `data:text/html,x/${KEY}/`,
+      ` javascript:alert(1)//${KEY}/`,
+      "/",
+      "",
+    ])
+      assert.equal(check(hostile), false, hostile);
+  }
+  assert.equal(within(`/go/${KEY}/`)(`/go/${KEY}-other/x`), false);
+  assert.equal(within(`/go/${KEY}/`)("/admin"), false);
 });
 
 test("page_path is one key per page: index.html and the trailing slash go on write, either form reads", async () => {

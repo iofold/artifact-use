@@ -137,11 +137,20 @@
     var last = s.split("/").pop() || "";
     return last.indexOf(".") < 0 ? s + "/" : s;
   }
-  // Is a stored page path actually within THIS artifact? Guards against stray
-  // paths (e.g. an agent-posted comment with page_path "/") that would otherwise
-  // navigate off the artifact (to the site homepage) when clicked.
+  // Is a stored page path actually within THIS artifact? The panel navigates
+  // to it when a comment is clicked, and the value came from whoever wrote
+  // the comment: it must be a plain path under this artifact and nothing
+  // else. Never a URL with a scheme (`javascript:` would run as this page),
+  // never `//host` or `/\host` (another site), never a stray "/" (the site
+  // homepage).
   function withinArtifact(p) {
     var s = strip(p);
+    if (s.charAt(0) !== "/" || s.charAt(1) === "/" || s.indexOf("\\") >= 0)
+      return false;
+    if (basePath) {
+      var root = basePath.replace(/\/+$/, "");
+      return s === root || s.indexOf(root + "/") === 0;
+    }
     return (
       s.indexOf("/" + artifactKey + "/") >= 0 ||
       s.slice(-("/" + artifactKey).length) === "/" + artifactKey
@@ -3177,7 +3186,7 @@
       // Another artifact's page ended up in this frame: give it its own tab.
       if (m.key !== artifactKey) {
         var to = part(m.path, "/");
-        if (to && to.charAt(1) !== "/")
+        if (to && to.charAt(1) !== "/" && to.indexOf("\\") < 0)
           location.replace(to + part(m.search, "?") + part(m.hash, "#"));
         return;
       }
