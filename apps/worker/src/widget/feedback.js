@@ -322,7 +322,7 @@
     '<div class="au-foot"><a class="au-report" data-report-abuse>Report abuse</a></div>' +
     '<div class="au-agent" data-agent-panel>' +
     '<div class="au-agent-head"><strong>Hand to your agent</strong>' +
-    '<button class="au-link" data-agent-close>Close</button></div>' +
+    '<button class="au-link" data-agent-close>Back to comments</button></div>' +
     '<p class="au-muted">Copy this into your AI agent (Claude, Codex, ChatGPT). It can explore this artifact and leave comments over the API — no account needed.</p>' +
     '<textarea class="au-text au-agent-prompt" data-agent-prompt readonly></textarea>' +
     '<div class="au-composer-actions"><button class="au-send" data-agent-copy>Copy prompt</button>' +
@@ -2884,19 +2884,19 @@
   // the panel is open and returns to the edge when it closes.
   function placeDock() {
     if (MODE !== "dock") return;
-    var show = !dockTucked || panel.classList.contains("is-open");
+    var openNow = panel.classList.contains("is-open");
+    // On a phone the open sheet is the whole surface: nothing floats on it.
+    var show = openNow ? !mobileSheet() : !dockTucked;
     dock.className = "au-dock at-" + dockAt + (agentSeen ? " is-compact" : "");
     dock.style.left = dock.style.top = "";
     dock.style.right = dock.style.bottom = "";
     dock.style.display = show ? "" : "none";
-    tab.className = "au-tab at-" + dockAt + (show ? "" : " is-on");
-    if (show) {
-      hideTop(tab);
-      showTop(dock);
-    } else {
-      hideTop(dock);
-      showTop(tab);
-    }
+    var showTab = !show && !openNow;
+    tab.className = "au-tab at-" + dockAt + (showTab ? " is-on" : "");
+    if (show) showTop(dock);
+    else hideTop(dock);
+    if (showTab) showTop(tab);
+    else hideTop(tab);
     closeMenu();
   }
   dock.addEventListener("pointerdown", function (e) {
@@ -2942,9 +2942,21 @@
     document.addEventListener("pointerup", onUp);
     document.addEventListener("pointercancel", onUp);
   });
-  // Is something of the page's own pinned where the dock would sit? Fixed
-  // and sticky boxes only (a chat button, a bottom action bar, a sticky
-  // header), and not a full-page wrapper that merely happens to be fixed.
+  // Is something of the page's own where the dock would sit? Fixed and
+  // sticky boxes (a chat button, a bottom action bar, a sticky header), but
+  // not a full-page wrapper that merely happens to be fixed. On a page that
+  // does not scroll (an app filling the window) nothing ever moves out from
+  // under the dock, so its buttons, links and fields count too.
+  var INTERACTIVE =
+    "a[href],button,input,select,textarea,summary,[role=button],[onclick]";
+  function pageScrolls() {
+    var de = document.documentElement,
+      b = document.body;
+    return (
+      de.scrollHeight > innerHeight + 4 ||
+      (!!b && b.scrollHeight > innerHeight + 4)
+    );
+  }
   function cornerBusy(at) {
     if (!document.elementsFromPoint) return false;
     var w = dock.offsetWidth || 260,
@@ -2953,39 +2965,50 @@
     var cx = at.charAt(1) === "r" ? innerWidth - m - w / 2 : m + w / 2;
     var cy = at.charAt(0) === "b" ? innerHeight - m - h / 2 : m + h / 2;
     var xs = [cx - w / 2 + 8, cx, cx + w / 2 - 8];
+    var ys = [cy - h / 2 + 6, cy + h / 2 - 6];
     var limit = innerWidth * innerHeight * 0.4;
-    for (var i = 0; i < xs.length; i++) {
-      var els = document.elementsFromPoint(xs[i], cy);
-      for (var j = 0; j < els.length && j < 12; j++) {
-        var n = els[j];
-        if (
-          insideWidget(n) ||
-          n === document.documentElement ||
-          n === document.body
-        )
-          continue;
-        var pos = getComputedStyle(n).position;
-        if (pos !== "fixed" && pos !== "sticky") continue;
-        var r = n.getBoundingClientRect();
-        if (r.width * r.height < limit) return true;
+    var still = !pageScrolls();
+    for (var i = 0; i < xs.length; i++)
+      for (var k = 0; k < ys.length; k++) {
+        var els = document.elementsFromPoint(xs[i], ys[k]);
+        for (var j = 0; j < els.length && j < 12; j++) {
+          var n = els[j];
+          if (
+            insideWidget(n) ||
+            n === document.documentElement ||
+            n === document.body
+          )
+            continue;
+          var pos = getComputedStyle(n).position;
+          if (pos === "fixed" || pos === "sticky") {
+            var r = n.getBoundingClientRect();
+            if (r.width * r.height < limit) return true;
+          } else if (still && n.matches && n.matches(INTERACTIVE)) return true;
+        }
       }
-    }
     return false;
   }
+  // Until the viewer places the dock themselves, keep it off the page's own
+  // controls: the first free corner, or the edge tab when there is none.
+  var autoTucked = false;
   function avoidPageControls() {
-    if (MODE !== "dock" || dockChosen || dockTucked) return;
+    if (MODE !== "dock" || dockChosen) return;
+    if (dockTucked && !autoTucked) return;
     if (dock.classList.contains("is-dragging")) return;
-    var order = ["br", "bl", "tr", "tl"];
-    var free = "br"; // every corner taken: stay where people expect it
-    for (var i = 0; i < order.length; i++)
-      if (!cornerBusy(order[i])) {
-        free = order[i];
-        break;
-      }
-    if (free !== dockAt) {
-      dockAt = free;
+    if (panel.classList.contains("is-open")) return;
+    // Measured, not assumed: the dock has to be laid out to know its size.
+    if (dockTucked) {
+      dockTucked = false;
       placeDock();
     }
+    var order = ["br", "bl", "tr", "tl"];
+    var free = "";
+    for (var i = 0; i < order.length && !free; i++)
+      if (!cornerBusy(order[i])) free = order[i];
+    autoTucked = !free;
+    if (!free) dockTucked = true;
+    else dockAt = free;
+    placeDock();
   }
 
   // ---- the bar (host mode) ----
@@ -3419,7 +3442,7 @@
       ".au-col .au-head{cursor:default;touch-action:auto}",
       ".au-layer .au-banner{top:56px}",
       // ---- the dock (on the artifact's own page) ----
-      ".au-dock{position:fixed;z-index:2147483647;display:flex;align-items:center;height:40px;padding:0 4px;border-radius:12px;background:#12383b;color:#fff;box-shadow:0 8px 24px rgba(8,30,32,.28),0 0 0 1px rgba(255,255,255,.08);touch-action:none;user-select:none;-webkit-user-select:none}",
+      ".au-dock{position:fixed;z-index:2147483647;display:flex;align-items:center;height:40px;padding:0 4px;border-radius:12px;background:#12383b;color:#fff;box-shadow:0 8px 24px rgba(8,30,32,.28),0 0 0 1px rgba(255,255,255,.16);touch-action:none;user-select:none;-webkit-user-select:none}",
       ".au-dock.at-br{right:18px;bottom:18px}",
       ".au-dock.at-bl{left:18px;bottom:18px}",
       ".au-dock.at-tr{right:18px;top:18px}",
@@ -3436,7 +3459,7 @@
       ".au-dock.is-compact .au-cbtn-agent{width:32px;padding:0;justify-content:center}",
       ".au-dock.is-compact .au-cbtn-agent .au-cbtn-label{display:none}",
       // Tucked: a small tab on the edge nearest the dock's corner.
-      ".au-tab{position:fixed;z-index:2147483647;display:none;align-items:center;gap:5px;height:34px;padding:0 8px 0 9px;border:0;background:#12383b;color:#fff;box-shadow:0 6px 18px rgba(8,30,32,.25);cursor:pointer}",
+      ".au-tab{position:fixed;z-index:2147483647;display:none;align-items:center;gap:5px;height:34px;padding:0 8px 0 9px;border:0;background:#12383b;color:#fff;box-shadow:0 6px 18px rgba(8,30,32,.25),0 0 0 1px rgba(255,255,255,.16);cursor:pointer}",
       ".au-tab.is-on{display:flex}",
       ".au-tab.at-br,.au-tab.at-tr{right:0;border-radius:9px 0 0 9px}",
       ".au-tab.at-bl,.au-tab.at-tl{left:0;border-radius:0 9px 9px 0}",
@@ -3624,7 +3647,7 @@
         // The dock keeps its icons and the count; names live in the labels.
         ".au-dock.at-br{right:12px;bottom:12px}.au-dock.at-bl{left:12px;bottom:12px}.au-dock.at-tr{right:12px;top:12px}.au-dock.at-tl{left:12px;top:12px}.au-dock .au-cbtn{width:36px;height:36px;padding:0;justify-content:center}.au-dock .au-cbtn-comments{width:auto;padding:0 9px}.au-dock .au-cbtn-label{display:none}.au-dock{height:44px}.au-grip{height:36px}" +
         // The bar keeps the title, Comments and the menu; the rest moves in.
-        ".au-bar{gap:6px;padding:0 6px 0 10px}.au-bar .au-cbtn{height:34px}.au-bar .au-cbtn.is-icon{width:34px}.au-bar .au-cbtn-comments .au-cbtn-label,.au-bar .au-cbtn-share,.au-bar .au-cbtn-agent{display:none}.au-menu-item{min-height:44px}.au-menu-item.is-narrow{display:flex}" +
+        ".au-bar{gap:8px;padding:0 8px 0 10px}.au-bar .au-controls{gap:8px}.au-bar .au-cbtn{height:36px}.au-bar .au-cbtn-comments{min-width:44px;justify-content:center}.au-bar .au-cbtn.is-icon{width:44px}.au-bar .au-cbtn-comments .au-cbtn-label,.au-bar .au-cbtn-share,.au-bar .au-cbtn-agent{display:none}.au-menu-item{min-height:44px}.au-menu-item.is-narrow{display:flex}" +
         // The comments column becomes a sheet over the page.
         ".au-col.is-open{position:fixed;left:0;right:0;bottom:0;z-index:20;height:82dvh;border-left:0;border-radius:16px 16px 0 0;box-shadow:0 -12px 40px rgba(8,30,32,.25);overflow:hidden}.au-col .au-panel{height:100%;max-height:none}}",
       // The bar sheds detail before it sheds controls.
