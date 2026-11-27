@@ -33,6 +33,11 @@ Notable changes to Artifact Use are documented here.
   - Needs live artifact HTML: per-artifact hosts or `ARTIFACT_SHARED_ORIGIN`.
     Browsers that do not send `Sec-Fetch-Dest` get the page with the dock.
   - The panel header no longer repeats Share and Admin; Admin is in the menu.
+- Security: a comment's target could carry any address in its `path`, and
+  the widget navigated to it when the comment was clicked, so a commenter
+  could store a `javascript:` URL that ran as the artifact's page for whoever
+  clicked. The widget now follows only a plain path under the artifact
+  (covering targets already stored) and the server stores nothing else.
 - Share from the artifact: members of the publishing workspace get a
   **Share** button on the artifact itself (beside the Comments launcher and
   in the panel header). It opens a share sheet in a small window: copy the
