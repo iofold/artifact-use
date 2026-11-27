@@ -37,11 +37,13 @@ import {
   revokeShareLink,
   setArtifactUpstream,
   updateArtifactAccess,
+  updateArtifactControls,
   updateArtifactFeedback,
   updateArtifactPreview,
 } from "./db";
 import { validEmail } from "./gate";
 import { normalizeAllowlistPolicy } from "./share";
+import { controlsMode, isControlsMode } from "./shell";
 import {
   PASSCODE_MAX,
   PASSCODE_MIN,
@@ -279,8 +281,12 @@ export async function handleAdminApi(
         access_preset?: unknown;
         allowlist?: unknown;
         feedback?: unknown;
+        controls?: unknown;
         upstream?: { base_url?: unknown; secret?: unknown } | null;
       };
+      // Where the comment and share controls sit (shell.ts).
+      if (body.controls !== undefined && !isControlsMode(body.controls))
+        return error(400, "invalid_controls", "controls must be bar or dock");
       // Private feedback: each viewer sees only their own threads.
       if (
         body.feedback !== undefined &&
@@ -339,6 +345,11 @@ export async function handleAdminApi(
         body.feedback !== updated.feedback_mode
       )
         updated = await updateArtifactFeedback(env, updated, body.feedback);
+      if (
+        isControlsMode(body.controls) &&
+        body.controls !== controlsMode(updated)
+      )
+        updated = await updateArtifactControls(env, updated, body.controls);
       if (body.title !== undefined || body.description !== undefined) {
         updated = await updateArtifactPreview(
           env,

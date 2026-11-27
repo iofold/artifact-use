@@ -747,6 +747,15 @@ function ArtifactSheet({
     onSettled: invalidate,
   });
   const feedback = artifact.feedback_mode === "private" ? "private" : "shared";
+  const controlsMutation = useMutation({
+    mutationFn: (controls: string) =>
+      postForm("/admin/artifact/controls", {
+        artifact_key: artifact.url_key,
+        controls,
+      }),
+    onSettled: invalidate,
+  });
+  const controls = artifact.controls_mode === "dock" ? "dock" : "bar";
   const [preview, setPreview] = useState({
     title: artifact.title,
     description: artifact.description || "",
@@ -861,6 +870,24 @@ function ArtifactSheet({
                   </option>
                   <option value="private">
                     Private — each viewer sees only their own
+                  </option>
+                </select>
+              </div>
+            </div>
+            <div className="access-control">
+              <label htmlFor={`artifact-controls-${artifact.id}`}>
+                Page controls
+              </label>
+              <div className="access">
+                <select
+                  id={`artifact-controls-${artifact.id}`}
+                  value={controls}
+                  disabled={controlsMutation.isPending}
+                  onChange={(e) => controlsMutation.mutate(e.target.value)}
+                >
+                  <option value="bar">Bar above the page</option>
+                  <option value="dock">
+                    Dock on the page — for full-screen apps
                   </option>
                 </select>
               </div>

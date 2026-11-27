@@ -1,4 +1,5 @@
 import { feedbackMode } from "./comments";
+import { controlsMode, isControlsMode } from "./shell";
 import { expireViewerIdentityCookie } from "./viewer-identity";
 import {
   fallbackName,
@@ -63,6 +64,7 @@ import {
   migratePublisherDataToOrg,
   moveArtifactToOrg,
   updateArtifactAccess,
+  updateArtifactControls,
   updateArtifactFeedback,
   updateArtifactPreview,
 } from "./db";
@@ -1048,6 +1050,8 @@ export async function handlePublisherAdmin(
     return updatePreview(request, env, session);
   if (path === "/admin/artifact/feedback" && request.method === "POST")
     return updateFeedback(request, env, session);
+  if (path === "/admin/artifact/controls" && request.method === "POST")
+    return updateControls(request, env, session);
   if (path === "/admin/artifact/delete" && request.method === "POST")
     return deleteArtifactAction(request, env, session);
   if (path === "/admin/artifact/share-link" && request.method === "POST")
@@ -1677,6 +1681,7 @@ async function adminOverviewJson(
       description: artifact.description,
       gate_level: artifact.gate_level,
       feedback_mode: feedbackMode(artifact),
+      controls_mode: controlsMode(artifact),
       status: artifact.status,
       org_suspended: Boolean(artifact.org_suspended),
       path: publicArtifactPath(env, artifact.url_key),
@@ -2863,6 +2868,22 @@ async function updateFeedback(
   const artifact = await publisherArtifact(env, session, form);
   if (!artifact) return error(404, "artifact_not_found", "artifact not found");
   await updateArtifactFeedback(env, artifact, mode);
+  return redirect(`/admin?open=${encodeURIComponent(artifact.id)}`);
+}
+
+// Bar or dock: where the artifact's comment and share controls sit (shell.ts).
+async function updateControls(
+  request: Request,
+  env: Env,
+  session: PublisherSession,
+): Promise<Response> {
+  const form = await request.formData();
+  const mode = String(form.get("controls") || "");
+  if (!isControlsMode(mode))
+    return error(400, "invalid_controls", "controls must be bar or dock");
+  const artifact = await publisherArtifact(env, session, form);
+  if (!artifact) return error(404, "artifact_not_found", "artifact not found");
+  await updateArtifactControls(env, artifact, mode);
   return redirect(`/admin?open=${encodeURIComponent(artifact.id)}`);
 }
 

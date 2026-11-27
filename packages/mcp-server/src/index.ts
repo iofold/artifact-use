@@ -93,6 +93,7 @@ async function manageArtifact(
       gate_level: args.gate_level,
       allowlist: args.allowlist,
       feedback: args.feedback,
+      controls: args.controls,
     });
   if (action === "set_preview")
     return api(conf, "PATCH", `/api/v1/artifacts/${artifactRef}`, {
@@ -252,6 +253,7 @@ async function publishFiles(
     title: args.title,
     description: args.description,
     ...(args.gate_level ? { gate_level: args.gate_level } : {}),
+    ...(args.controls ? { controls: args.controls } : {}),
     ...(args.base_version_id ? { base_version_id: args.base_version_id } : {}),
     ...(args.change_note ? { change_note: args.change_note } : {}),
     entrypoint,

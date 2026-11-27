@@ -1,5 +1,8 @@
 export type GateLevel = "public" | "email" | "verified_email" | "allowlist";
 export type FeedbackMode = "shared" | "private";
+// Where the comment and share controls sit: a bar above a framed page, or one
+// floating dock on the page itself (shell.ts).
+export type ControlsMode = "bar" | "dock";
 
 export interface Env {
   DB: D1Database;
@@ -94,6 +97,8 @@ export interface Artifact {
   // 'private': each viewer sees only their own threads (comments.ts).
   // Optional so rows read through older projections behave as 'shared'.
   feedback_mode?: FeedbackMode | string | null;
+  // Optional for the same reason; anything but 'dock' is the bar.
+  controls_mode?: ControlsMode | string | null;
   current_version_id: string | null;
   created_by: string;
   created_at: number;

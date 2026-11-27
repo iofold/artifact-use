@@ -37,6 +37,14 @@ const baseVersionProperty = {
     "Republish only if this is still the current version_id (from your last publish); otherwise 409 version_conflict with the newer version.",
 };
 
+// Where the comment and share controls sit on the published page.
+const controlsProperty = {
+  type: "string",
+  enum: ["bar", "dock"],
+  description:
+    "Where the comment and share controls sit. bar (default): a slim bar above the page, which runs in a frame under it. dock: one floating control on the page itself; choose it for full-screen apps or pages that must not run in a frame. A republish without it keeps the current choice.",
+};
+
 // Shown to the workspace in version history instead of a diff.
 const changeNoteProperty = {
   type: "string",
@@ -68,6 +76,7 @@ export const artifactPublishTool: ToolSchema = {
           "A one- or two-sentence summary. Public artifacts show it in link previews; protected artifacts use a generic preview. If omitted for HTML, Artifact Use derives a summary from page metadata or the first paragraph.",
       },
       gate_level: { type: "string", enum: [...GATE_LEVELS] },
+      controls: controlsProperty,
       entrypoint: { type: "string", default: "index.html" },
       base_version_id: baseVersionProperty,
       change_note: changeNoteProperty,
@@ -109,6 +118,7 @@ export const artifactUploadSessionTool: ToolSchema = {
           "A one- or two-sentence summary. Public artifacts show it in link previews; protected artifacts use a generic preview. If omitted for HTML, Artifact Use derives a summary from page metadata or the first paragraph.",
       },
       gate_level: { type: "string", enum: [...GATE_LEVELS] },
+      controls: controlsProperty,
       entrypoint: { type: "string", default: "index.html" },
       base_version_id: baseVersionProperty,
       change_note: changeNoteProperty,
@@ -159,6 +169,10 @@ export const artifactManageTool: ToolSchema = {
         enum: ["shared", "private"],
         description:
           "set_access: private = each viewer sees only their own comment threads; your workspace sees all.",
+      },
+      controls: {
+        ...controlsProperty,
+        description: `set_access: ${controlsProperty.description.replace(" A republish without it keeps the current choice.", "")}`,
       },
       title: {
         type: "string",

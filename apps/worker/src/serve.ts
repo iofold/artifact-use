@@ -6,7 +6,6 @@ import type {
   PublishManifest,
   ViewerSession,
 } from "./types";
-import { abuseMailto } from "./abuse";
 import { getCreator, requirePermission, signViewerSession } from "./auth";
 import { resolveWorkspaceOrg } from "./workspaces";
 import {
@@ -88,7 +87,14 @@ import {
 } from "./rl";
 import { UPSTREAM_SEGMENT, proxyUpstream } from "./upstream";
 import { recordPublicView } from "./views";
-import { FEEDBACK_WIDGET_JS } from "./widget/feedback.generated";
+import {
+  frameGateBounce,
+  framedNavigation,
+  renderShell,
+  wantsShell,
+  widgetConfig,
+  widgetTags,
+} from "./shell";
 import {
   bearerToken,
   error,
@@ -212,6 +218,15 @@ export async function servePublic(
       (await creatorForArtifact(request, env, artifact, "artifacts:read")) !==
         null;
     if (!sessionPassesGate(artifact, session) && !creatorRead) {
+      // A frame cannot show the gate. Under our own bar the tab is sent to
+      // it; an embed elsewhere offers the page in a tab of its own.
+      if (
+        !isUpstream &&
+        request.method === "GET" &&
+        wantsHtml(request) &&
+        framedNavigation(request)
+      )
+        return frameGateBounce(request);
       // Authentication stays on the trusted origin (Google callback and
       // publisher SSO cookies), then a one-use handoff returns here.
       if (
@@ -557,6 +572,16 @@ async function serveVersion(
   }
   const isHtmlPath =
     mediaType(rowType) === "text/html" || /\.html?$/i.test(row.path);
+  // A browser tab opening a page gets the bar and a frame; the frame then
+  // asks for this same URL and gets the page itself (shell.ts).
+  const shell = wantsHtml(request) && wantsShell(request, env, artifact);
+  const shellPage = async (contentType: string) =>
+    renderShell(request, env, artifact, version, {
+      contentType,
+      shareUrl: await sharePathForMember(request, env, artifact),
+      descriptorUrl: `${base}_au/index.json`,
+    });
+  if (shell && isHtmlPath) return shellPage(rowType);
   const getOptions: R2GetOptions = {};
   // HTML responses strip ETag/Last-Modified and inject the feedback widget, so
   // they must never short-circuit to 304/412.
@@ -597,6 +622,11 @@ async function serveVersion(
       `<${base}_au/index.json>; rel="describedby"; type="application/json"`,
     );
     if (request.method === "HEAD") return new Response(null, { headers });
+    // HTML by its stored type alone (no .html name): known only now.
+    if (shell) {
+      await bodyObj.body.cancel();
+      return shellPage(contentType);
+    }
     let html = injectArtifactMetadata(
       await bodyObj.text(),
       env,
@@ -1517,18 +1547,7 @@ export function injectWidget(
   env: Env,
   shareUrl: string | null = null,
 ): string {
-  const config = JSON.stringify({
-    artifactKey: artifact.url_key,
-    versionId,
-    gateLevel: artifact.gate_level,
-    ...(shareUrl ? { shareUrl } : {}),
-    abuseUrl: abuseMailto(env, {
-      artifactKey: artifact.url_key,
-      artifactUrl: publicArtifactUrl(env, artifact.url_key),
-    }),
-  });
-  const widget = FEEDBACK_WIDGET_JS.replace(/<\/(script)/gi, "<\\/$1");
-  const script = `<script>window.__AU_FEEDBACK__=${config};</script><script>${widget}</script>`;
+  const script = widgetTags(widgetConfig(env, artifact, versionId, shareUrl));
   // Use a function replacement so `$` sequences in the minified widget (e.g. a
   // variable minified to `$`, giving `$&`) are NOT interpreted as String.replace
   // special patterns — which would otherwise corrupt the script.
