@@ -29,6 +29,9 @@ export type ArtifactRow = {
   gate_level: string;
   // "private": each viewer sees only their own comment threads.
   feedback_mode?: "shared" | "private";
+  // "bar": controls in a bar above a framed page. "dock": one floating
+  // control on the page itself.
+  controls_mode?: "bar" | "dock";
   status: "active" | "suspended";
   org_suspended: boolean;
   path: string;

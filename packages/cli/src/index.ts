@@ -88,6 +88,12 @@ const SCHEMAS = {
         description:
           "private: each viewer sees only their own comment threads; your workspace sees all.",
       },
+      controls: {
+        type: "string",
+        enum: ["bar", "dock"],
+        description:
+          "bar (default): a slim bar above the page, which runs in a frame. dock: one floating control on the page itself, for full-screen apps.",
+      },
     },
   },
   share: {
@@ -181,7 +187,7 @@ const SUMMARIES: Record<string, string> = {
     "Publish a local folder; --dry-run prints the manifest without uploading.",
   list: "List the workspace's artifacts.",
   stats: "View counts and gate statistics for an artifact.",
-  gate: "Change who can open an artifact (gate level and allowlist) and whether viewers see each other's feedback.",
+  gate: "Change who can open an artifact (gate level and allowlist), whether viewers see each other's feedback, and whether its controls are a bar or a dock.",
   preview: "Set the public title and link-preview description.",
   share:
     "Create a share link: for one recipient, behind a passcode, or open to anyone with the URL.",
@@ -260,6 +266,7 @@ async function main(): Promise<void> {
           allowlist: input.allowlist,
           title: input.title,
           feedback: input.feedback,
+          controls: input.controls,
         },
       ),
     );

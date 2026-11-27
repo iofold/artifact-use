@@ -27,6 +27,7 @@ import {
   listFilesForVersion,
   purgeVersion,
   revertVersionToDraft,
+  updateArtifactControls,
   updateArtifactPreview,
   upsertArtifact,
   upsertFileIfDraft,
@@ -37,6 +38,7 @@ import {
   extractArtifactDescription,
   normalizeArtifactDescription,
 } from "./preview";
+import { controlsMode, isControlsMode } from "./shell";
 import {
   allowsSecrets,
   isTextLike,
@@ -68,6 +70,8 @@ interface StartBody {
   title?: string;
   description?: string;
   gate_level?: GateLevel;
+  // "bar" (default) or "dock": where the comment and share controls sit.
+  controls?: unknown;
   entrypoint?: string;
   ttl_seconds?: number;
   // Optional pre-flight declaration so an over-limit package is refused
@@ -467,8 +471,10 @@ async function createDraft(
   const gateLevel = (body.gate_level || null) as GateLevel | null;
   if (gateLevel && !GATE_LEVELS.has(gateLevel))
     throw new Error("gate_level is not supported");
+  if (body.controls !== undefined && !isControlsMode(body.controls))
+    throw new Error("controls must be bar or dock");
   const entrypoint = validateAssetPath(String(body.entrypoint || "index.html"));
-  const artifact = await upsertArtifact(
+  let artifact = await upsertArtifact(
     env,
     creator,
     artifactSlug,
@@ -476,6 +482,9 @@ async function createDraft(
     normalizeArtifactDescription(body.description),
     gateLevel,
   );
+  // Absent on a republish keeps whatever the artifact already has.
+  if (isControlsMode(body.controls) && body.controls !== controlsMode(artifact))
+    artifact = await updateArtifactControls(env, artifact, body.controls);
   const version = await createDraftVersion(
     env,
     creator,

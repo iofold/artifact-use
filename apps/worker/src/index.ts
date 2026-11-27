@@ -37,6 +37,7 @@ import { handleWebhooksApi } from "./webhooks";
 import { isDigestCron, sendFeedbackDigest } from "./digest";
 import { error, json, secureSystemResponse, wantsHtml } from "./util";
 import { artifactDiscoveryLimit } from "./rl";
+import { frameableErrorPage, framedNavigation } from "./shell";
 import {
   checkRequestOrigin,
   checkViewerMutation,
@@ -138,7 +139,8 @@ async function htmlErrorAdapter(
   // Keep cookie mutations (e.g. auth-failure cleanup) from the original.
   for (const value of response.headers.getSetCookie())
     pretty.headers.append("Set-Cookie", value);
-  return pretty;
+  // Under the bar, a link to a page that is not there has to show something.
+  return framedNavigation(request) ? frameableErrorPage(pretty) : pretty;
 }
 
 function corsHeaders(path: string): typeof CORS | null {

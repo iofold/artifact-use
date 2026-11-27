@@ -1,5 +1,6 @@
 import type {
   Artifact,
+  ControlsMode,
   FeedbackMode,
   ArtifactUpstream,
   ArtifactFile,
@@ -532,6 +533,21 @@ export async function updateArtifactFeedback(
   const now = Math.max(nowSec(), Number(artifact.updated_at || 0) + 1);
   await env.DB.prepare(
     "UPDATE artifacts SET feedback_mode = ?, updated_at = ? WHERE id = ?",
+  )
+    .bind(mode, now, artifact.id)
+    .run();
+  return (await getArtifactById(env, artifact.id)) as Artifact;
+}
+
+// Bar or dock (shell.ts). Takes effect on the next page load.
+export async function updateArtifactControls(
+  env: Env,
+  artifact: Artifact,
+  mode: ControlsMode,
+): Promise<Artifact> {
+  const now = Math.max(nowSec(), Number(artifact.updated_at || 0) + 1);
+  await env.DB.prepare(
+    "UPDATE artifacts SET controls_mode = ?, updated_at = ? WHERE id = ?",
   )
     .bind(mode, now, artifact.id)
     .run();

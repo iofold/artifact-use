@@ -513,6 +513,7 @@ async function callTool(
             gate_level: args.gate_level,
             allowlist: args.allowlist,
             feedback: args.feedback,
+            controls: args.controls,
           }),
           method: "PATCH",
         },
@@ -744,6 +745,7 @@ async function publishInlineFiles(
         title: args.title,
         description: args.description,
         gate_level: args.gate_level,
+        ...(args.controls ? { controls: args.controls } : {}),
         entrypoint: args.entrypoint || "index.html",
         ...(args.base_version_id
           ? { base_version_id: args.base_version_id }
