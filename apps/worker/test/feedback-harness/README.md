@@ -29,7 +29,7 @@ The widget UI lives in an open Shadow DOM host, so reach it from the page with:
 
 ```js
 const R = document.getElementById("au-host").shadowRoot;
-R.querySelector(".au-launch").click();
+R.querySelector(".au-cbtn-comments").click();
 ```
 
 ## End-to-end against the real worker (staging)

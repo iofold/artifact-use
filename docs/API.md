@@ -426,6 +426,19 @@ comment thread) or `private` (each viewer sees only their own threads; see
 [Private feedback](#private-feedback)). Anything else is
 `400 invalid_feedback`. The artifact carries the mode as `feedback_mode`.
 
+`PATCH` also takes `controls`: `bar` (the default) or `dock`. With `bar`, a
+browser tab gets a slim bar above the page and the page runs in a frame under
+it; comments open beside it. With `dock`, the page is the whole tab and one
+floating control sits on it: use it for full-screen apps and for pages that
+must not run in a frame. Anything else is `400 invalid_controls`. The
+artifact carries the choice as `controls_mode`. `publish/html`,
+`publish/start` and `publish/upload-session` accept `controls` too; a
+republish without it keeps the current choice.
+
+Whichever is set, a request that is not a browser tab opening the page (an
+agent, `curl`, `fetch()`, the frame itself) gets the artifact's own HTML from
+the same URL.
+
 Every artifact URL is unlisted: responses carry `X-Robots-Tag: noindex,
 nofollow`, so only people holding the URL (or a share link) can find it.
 

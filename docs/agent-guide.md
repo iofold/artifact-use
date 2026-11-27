@@ -301,9 +301,15 @@ plus `dir` and `dry_run` on `artifact_publish`.
   slug or `url_key`.
 - Both publish tools take `base_version_id` (your last `version_id`) and
   `change_note` (one line on what this publish changed); see section 16.
+- Both take `controls`. Leave it out for documents and reports: people get a
+  slim bar above the page (comments, share) and the page runs in a frame under
+  it. Pass `controls: "dock"` for a full-screen app, a page built to fill the
+  window exactly, or one that must not run in a frame; the page is then the
+  whole tab with one floating control on it. Reading the URL yourself always
+  returns your own HTML, never the bar.
 - `artifact_manage`: `list` (returns `url_key` and `open_comments` per
   artifact), `stats`, `set_access` (`gate_level`, `allowlist`, `feedback`:
-  `shared` or `private`; section 5), `set_preview`
+  `shared` or `private`; section 5; `controls`: `bar` or `dock`), `set_preview`
   (`title`, `description`), `set_upstream` (`upstream_url`, optional write-only
   `upstream_secret`; omit `upstream_url` to remove), `share_link` (`kind`:
   `recipient` default, `password`, or `open`; `label`, `recipient_email`,

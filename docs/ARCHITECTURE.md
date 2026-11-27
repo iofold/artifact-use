@@ -89,6 +89,59 @@ and response headers are allowlisted, upstream cookies are dropped, and
 proxied responses are never cached. Upstream URLs are limited to public hostnames over HTTPS; the secret is
 write-only through the API.
 
+## The bar, the dock and the frame
+
+An artifact has a `controls_mode`: `bar` (the default) or `dock`
+(`src/shell.ts`).
+
+- **bar**: a browser tab that opens an artifact page gets a small document of
+  ours, the shell: a bar (title, version, who can open it, Comments, Share,
+  the agent hand-off, a menu) above a frame that loads the artifact from the
+  same URL. Comments open in a column beside the frame, which narrows to
+  make room; on a phone they are a sheet. Nothing of ours is drawn on the
+  artifact.
+- **dock**: the artifact is the whole tab and one floating control sits on
+  it. It moves away from the page's own fixed controls, can be dragged to any
+  corner and tucked to the edge. For full-screen apps and pages that must not
+  run in a frame.
+
+One URL has two answers, told apart by `Sec-Fetch-Dest`. A top-level
+navigation (`document`) gets the shell. The frame under it (`iframe`), and
+every agent, `curl` and `fetch()`, gets the artifact's own bytes exactly as
+before the bar existed. The shell is served only after the gate passes and
+only where artifact HTML is live (the artifact's own host, or the site origin
+under `ARTIFACT_SHARED_ORIGIN`); browsers that send no `Sec-Fetch-Dest` get
+the page with the dock.
+
+The widget is one file in three parts. In the shell it is the **host**: the
+bar and the comments panel. Inside the frame it is the **page**: it draws only
+what must sit on the artifact (the outline, pins, the element picker) and
+takes orders from the host over `postMessage`. On a dock-mode page it is
+both. Messages are `{au: 1, key, type}`; each end checks the sender's window
+and origin and the artifact key, and the page acts on nothing until the host
+has answered its hello. The page reports where it is (including client-side
+routes), so the tab's address and title follow the frame and a reload or a
+copied link lands on the same page.
+
+Around the frame:
+
+- A link that leaves the artifact leaves the frame (`target="_top"`).
+- A frame cannot show the gate. A framed request without access gets a small
+  page that sends the tab to the gate (under our bar) or offers the page in a
+  new tab (embedded elsewhere).
+- Error pages for framed requests allow same-origin framing.
+- Ctrl/Cmd+P prints the page, not the bar. The browser's own Print gives the
+  frame the page's full height for the print.
+- A page that refuses to be framed reloads the tab onto itself. The shell
+  notices five loads in four seconds, sets `au_bare=1` on the artifact's path
+  for 30 minutes, and the server stops framing it; such an artifact should be
+  set to `dock`.
+
+The shell holds the same and no more than the widget always did: a link to
+the share sheet and to the admin, for members only. Under
+`ARTIFACT_SHARED_ORIGIN` the frame is same-origin with the shell, so the bar
+is a layout, not a security boundary.
+
 ## Browser isolation and current grants
 
 Stable links remain on `SITE_BASE_URL`. Interactive documents run on a dedicated
