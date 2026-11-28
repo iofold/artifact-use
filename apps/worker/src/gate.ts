@@ -290,10 +290,11 @@ export async function handleGateRoute(
       const email = normalizeEmail(String(form.get("email") || ""));
       if (!validEmail(email))
         return error(400, "invalid_email", "valid email required");
-      // This route is the plain email gate only: a public artifact needs no
-      // session, and a verified gate must go through the one-time code.
-      if (artifact.gate_level === "public")
-        return error(400, "gate_not_required", "this artifact is not gated");
+      // The viewer's word for their address is enough for the plain email
+      // gate, and for a public artifact, which needs no session to be read
+      // but does need a name on a comment: the widget's "Add email & post"
+      // and the 401 from /_au/comments both send people here. A verified
+      // gate must go through the one-time code.
       if (requiresVerified(artifact.gate_level))
         return error(
           400,

@@ -864,11 +864,10 @@ test("a DNS outage fails open", async () => {
   }
 });
 
-test("the plain email route refuses public and verified artifacts", async () => {
-  for (const [level, code] of [
-    ["public", "gate_not_required"],
-    ["verified_email", "otp_required"],
-  ] as const) {
+// A public artifact is not refused here: its visitors get the session their
+// comments are signed with (public-comments.test.ts).
+test("the plain email route refuses verified artifacts", async () => {
+  for (const [level, code] of [["verified_email", "otp_required"]] as const) {
     const { env, state } = linkState(gateArtifact(level));
     const response = await handleGateRoute(
       agent(`${ORIGIN}/_au/gate/email`, {

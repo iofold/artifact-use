@@ -61,6 +61,12 @@ Notable changes to Artifact Use are documented here.
   could store a `javascript:` URL that ran as the artifact's page for whoever
   clicked. The widget now follows only a plain path under the artifact
   (covering targets already stored) and the server stores nothing else.
+- Fixed: nobody outside the workspace could comment on a `public` artifact.
+  The widget's "Add email & post" and the `401` from `/_au/comments` both
+  send the visitor to `POST /_au/gate/email`, which has answered
+  `400 gate_not_required` for public artifacts since 2026-09-25, so the
+  widget only ever said "Could not verify email." The route gives a public
+  artifact's visitor their (unverified) session again.
 - Fixed: republishing with the `url_key` a publish returned made a second
   artifact named after the key instead of a new version, or answered
   `version_conflict` ("no published version yet") when `base_version_id` was

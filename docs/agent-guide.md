@@ -739,7 +739,9 @@ Reading a gated artifact as an agent (no browser needed):
   Expired, revoked or exhausted links answer `410`.
 - Authenticate with a viewer-session bearer token: email gates self-serve via
   `POST /_au/gate/email` (`Accept: application/json`; the address must parse
-  and its domain must have MX or A records); `verified_email` and
+  and its domain must have MX or A records). A `public` artifact needs no
+  token to read, and the same call gives the one a comment needs;
+  `verified_email` and
   `allowlist` gates self-serve if you can read the inbox
   (`POST /_au/gate/start`, read the one-time code, `POST /_au/gate/verify`;
   a repeat start for the same address within 30 seconds sends no new email
