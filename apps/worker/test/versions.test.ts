@@ -622,7 +622,11 @@ test("a signed-in member's browser sees a prior version with the banner and a wi
   assert.match(html, /this is not the current version/);
   assert.match(
     html,
-    new RegExp(`<a href="${PATH.replace(/\//g, "\\/")}"[^>]*>Open current</a>`),
+    // target="_top": under the bar the page is framed, and the bar has to be
+    // redrawn for the version the link leads to.
+    new RegExp(
+      `<a href="${PATH.replace(/\//g, "\\/")}" target="_top"[^>]*>Open current</a>`,
+    ),
   );
   // The widget reads this id, so comments posted here carry version_id.
   assert.match(html, /"versionId":"ver_old"/);
