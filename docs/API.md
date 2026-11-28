@@ -747,9 +747,10 @@ underscores are refused at upload). Under that prefix:
 - Responses carry `X-Artifact-Version: {version_id}` (the stable URL
   carries it too, naming the current version) and
   `X-Robots-Tag: noindex, nofollow`.
-- HTML pages served to browsers get a small banner strip at the top
-  ("Viewing version from {date} · this is not the current version · Open
-  current"). Agents (`Accept` without `text/html`) get the page as-is.
+- A browser is told which version it is looking at ("Not the current
+  version · from {date} · Open current"): in a strip between the bar and the
+  page, or, when the page is the whole tab (`dock`), in a strip at the top of
+  the page. Agents (`Accept` without `text/html`) get the page as-is.
 - Comments left from a version view carry that `version_id`, and their
   `page_path` is the `_v/…` path they were left on.
 - An unknown id, a draft, or a version of another artifact is `404`
