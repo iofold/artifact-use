@@ -290,6 +290,89 @@ test("only a member's own tab is told where Share and Admin are", async () => {
   assert.equal("adminUrl" in viewer, false);
 });
 
+test("which version this is, is said between the bar and the page, not on the page", async () => {
+  const f = shared();
+  const a = f.artifact("art_old", "org_victim", "public");
+  f.raw
+    .prepare(
+      `INSERT INTO artifact_versions (id, artifact_id, org_id, status, entrypoint, created_by, created_at)
+       VALUES ('ver_first', ?, ?, 'complete', 'index.html', 'user_AUDIT', 100)`,
+    )
+    .run(a.id, a.org_id);
+  await f.env.BUCKET.put(
+    "art_old/first.html",
+    new TextEncoder().encode(
+      "<!doctype html><title>First</title><body><header>FIRST_PAGE</header>",
+    ),
+    { httpMetadata: { contentType: "text/html" } },
+  );
+  f.raw
+    .prepare(
+      `INSERT INTO artifact_files (version_id, path, storage_key, content_type, size, uploaded_at)
+       VALUES ('ver_first', 'index.html', 'art_old/first.html', 'text/html', 60, 1)`,
+    )
+    .run();
+  const pub = `__Host-au_pub=${encodeURIComponent(await f.publisher())}`;
+  const old = `/go/${a.url_key}/_v/ver_first/`;
+
+  // The tab: the shell for that version, with the notice under the bar.
+  const shell = await f.request(old, { headers: { ...tab, Cookie: pub } });
+  assert.equal(shell.headers.get("X-Artifact-Shell"), "ver_first");
+  const shellHtml = await shell.text();
+  assert.ok(
+    shellHtml.includes(
+      '<div id="au-bar"></div><div id="au-note" role="status" data-au-version="ver_first">' +
+        '<span>Viewing version from <time datetime="1970-01-01T00:01:40.000Z">1970-01-01 00:01 UTC</time>' +
+        " · this is not the current version</span>" +
+        `<a href="/go/${a.url_key}/">Open current</a></div><div id="au-stage">`,
+    ),
+    "the notice is the shell's, between the bar and the stage",
+  );
+  // It takes room of its own and steps aside for printing.
+  assert.match(shellHtml, /#au-note\{flex:0 0 auto;/);
+  assert.match(
+    shellHtml,
+    /@media print\{[^@]*#au-note[^@]*display:none!important/,
+  );
+
+  // The frame under it: the old page with nothing laid over its top.
+  const page = await (
+    await f.request(old, { headers: { ...framed, Cookie: pub } })
+  ).text();
+  assert.match(page, /FIRST_PAGE/);
+  assert.doesNotMatch(page, /au-version-banner|au-note/);
+  assert.equal(config(page).versionId, "ver_first");
+
+  // The stable link has nothing to say about versions.
+  const stable = await (
+    await f.request(`/go/${a.url_key}/`, { headers: { ...tab, Cookie: pub } })
+  ).text();
+  assert.doesNotMatch(stable, /id="au-note"/);
+
+  // A frame on somebody else's page has no bar of ours around it.
+  const elsewhere = await (
+    await f.request(old, {
+      headers: { ...framed, "Sec-Fetch-Site": "cross-site", Cookie: pub },
+    })
+  ).text();
+  assert.match(
+    elsewhere,
+    /<div id="au-version-banner" data-au-version="ver_first"/,
+  );
+
+  // As the whole tab (dock) the page has to carry the strip itself.
+  dock(f, a);
+  const whole = await (
+    await f.request(old, { headers: { ...tab, Cookie: pub } })
+  ).text();
+  assert.match(whole, /FIRST_PAGE/);
+  assert.match(
+    whole,
+    /<div id="au-version-banner" data-au-version="ver_first"/,
+  );
+  assert.match(whole, /target="_top"[^>]*>Open current<\/a>/);
+});
+
 test("a page that refuses frames can ask to be left unframed", async () => {
   const f = shared();
   const a = f.artifact("art_bare", "org_other", "public");

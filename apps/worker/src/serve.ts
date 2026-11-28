@@ -48,6 +48,7 @@ import {
   VERSION_SEGMENT,
   injectVersionBanner,
   versionBanner,
+  versionNotice,
   versionPath,
   versionUrl,
   versionHistory,
@@ -90,6 +91,7 @@ import { recordPublicView } from "./views";
 import {
   frameGateBounce,
   framedNavigation,
+  framedByShell,
   renderShell,
   wantsShell,
   widgetConfig,
@@ -575,6 +577,7 @@ async function serveVersion(
       contentType,
       shareUrl: await sharePathForMember(request, env, artifact),
       descriptorUrl: `${base}_au/index.json`,
+      notice: pinnedVersion && versionNotice(env, artifact, pinnedVersion),
     });
   if (shell && isHtmlPath) return shellPage(rowType);
   const getOptions: R2GetOptions = {};
@@ -630,12 +633,13 @@ async function serveVersion(
     );
     // Only inject the feedback widget (and, on a prior version, the banner
     // strip) for real browsers; agents get clean HTML. The widget receives
-    // the served version's id, so comments left here carry it.
+    // the served version's id, so comments left here carry it. Under the bar
+    // the shell says which version this is, so the page is left clear.
     if (wantsHtml(request)) {
-      if (pinnedVersion)
+      if (pinnedVersion && !framedByShell(request, artifact))
         html = injectVersionBanner(
           html,
-          versionBanner(env, artifact, pinnedVersion),
+          versionBanner(versionNotice(env, artifact, pinnedVersion)),
         );
       html = injectWidget(
         html,
