@@ -146,7 +146,12 @@ Around the frame:
   `Sec-Fetch-User`). Three of those in a row, each within seconds of an
   untouched shell leaving, and the shell sets `au_bare=1` on the artifact's
   path for 30 minutes; the server then stops framing it. Such an artifact
-  should be set to `dock`.
+  should be set to `dock`. Safari sends no `Sec-Fetch-User` at all, so there
+  a person's click on a same-origin link is marked too; it does not count,
+  because the shell they left had been touched.
+- Back and Forward step through the pages visited in the frame, and the
+  address follows. One limit is Safari's own (any page with a frame has it):
+  after a reload on an inner page, the first Back does nothing.
 
 The shell holds the same and no more than the widget always did: a link to
 the share sheet and to the admin, for members only. Under
