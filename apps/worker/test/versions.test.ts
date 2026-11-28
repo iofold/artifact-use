@@ -617,9 +617,8 @@ test("a signed-in member's browser sees a prior version with the banner and a wi
   );
   assert.match(
     html,
-    /Viewing version from <time datetime="1970-01-01T00:01:40\.000Z">1970-01-01 00:01 UTC<\/time>/,
+    /<span>Not the current version · from <time datetime="1970-01-01T00:01:40\.000Z">1970-01-01 00:01 UTC<\/time><\/span>/,
   );
-  assert.match(html, /this is not the current version/);
   assert.match(
     html,
     // target="_top": the strip is for a page that is the whole tab, and

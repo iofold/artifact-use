@@ -21,8 +21,8 @@ Notable changes to Artifact Use are documented here.
     not current"). The bar is redrawn whenever the page under it belongs to
     another version, so "Open current" never leaves it describing the old
     one.
-  - The "Viewing version from … · Open current" notice is a strip between
-    the bar and the page. It used to lie over the top of the page, where it
+  - The old-version notice ("Not the current version · from … · Open
+    current") is a strip between the bar and the page. It used to lie over the top of the page, where it
     hid a page's own header (all of it on a phone). A page that is the whole
     tab (`dock`) still carries it.
   - New per-artifact setting `controls`: `bar` (default) or `dock`. Set it

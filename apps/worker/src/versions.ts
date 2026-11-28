@@ -434,11 +434,11 @@ export function versionNotice(
     versionId: version.id,
     current,
     iso,
+    // Short enough for two lines on a phone. "Not the current version", not
+    // "an earlier one": after a promote the current version can be older.
     html:
-      `Viewing version from <time datetime="${iso}">${stamp}</time> · ` +
-      (current
-        ? "this is the current version"
-        : "this is not the current version"),
+      (current ? "The current version" : "Not the current version") +
+      ` · from <time datetime="${iso}">${stamp}</time>`,
     action: current ? "Open stable link" : "Open current",
     href: publicArtifactPath(env, artifact.url_key),
   };

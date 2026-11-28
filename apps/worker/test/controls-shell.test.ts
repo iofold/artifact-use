@@ -322,8 +322,7 @@ test("which version this is, is said between the bar and the page, not on the pa
   assert.ok(
     shellHtml.includes(
       '<div id="au-bar"></div><div id="au-note" role="status" data-au-version="ver_first">' +
-        '<span>Viewing version from <time datetime="1970-01-01T00:01:40.000Z">1970-01-01 00:01 UTC</time>' +
-        " · this is not the current version</span>" +
+        '<span>Not the current version · from <time datetime="1970-01-01T00:01:40.000Z">1970-01-01 00:01 UTC</time></span>' +
         `<a href="/go/${a.url_key}/">Open current</a></div><div id="au-stage">`,
     ),
     "the notice is the shell's, between the bar and the stage",
