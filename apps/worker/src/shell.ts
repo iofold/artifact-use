@@ -15,6 +15,7 @@ import { abuseMailto } from "./abuse";
 import { readCookie } from "./auth";
 import { isTrustedOrigin, sharedOriginArtifacts } from "./origins";
 import { injectArtifactMetadata } from "./preview";
+import type { VersionNotice } from "./versions";
 import { topLevelNavigation } from "./viewer-identity";
 import { FEEDBACK_WIDGET_JS } from "./widget/feedback.generated";
 import {
@@ -46,6 +47,17 @@ export function framedNavigation(request: Request): boolean {
   return (
     request.headers.get("Sec-Fetch-Mode") === "navigate" &&
     (dest === "iframe" || dest === "frame")
+  );
+}
+
+// The page is being loaded into the frame under our bar: a framed navigation
+// from this origin, for an artifact that gets the bar. What the shell already
+// says around the page (which version this is) is then left off the page.
+export function framedByShell(request: Request, artifact: Artifact): boolean {
+  return (
+    controlsMode(artifact) === "bar" &&
+    framedNavigation(request) &&
+    request.headers.get("Sec-Fetch-Site") === "same-origin"
   );
 }
 
@@ -125,12 +137,17 @@ const SHELL_CSS = [
   "html,body{height:100%;margin:0}",
   'body{display:flex;flex-direction:column;overflow:hidden;background:#eef2f1;color:#17201d;font:13px/1.4 ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}',
   "#au-bar{flex:0 0 44px;min-width:0;box-sizing:border-box;border-bottom:1px solid #c9d5d1;background:#eef2f1}",
+  // One version's own address: said between the bar and the page, so it
+  // covers neither. It wraps on a phone, where the bar has no room for it.
+  "#au-note{flex:0 0 auto;display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px;padding:7px 12px;border-bottom:1px solid #e2cd8c;background:#fff5d6;color:#4a3900}",
+  "#au-note.is-current{border-bottom-color:#c9d5d1;background:#f7faf9;color:#3a4a45}",
+  "#au-note a{color:#0c585b;font-weight:650}",
   "#au-stage{flex:1 1 auto;min-height:0;display:flex;position:relative}",
   "#au-frame{flex:1 1 auto;min-width:0;width:100%;height:100%;border:0;background:#fff}",
   // Printing from the browser's own menu prints this document, so the bar
   // and the comments step aside and the frame is given the page's height
   // (the widget sets it on beforeprint).
-  "@media print{html,body{height:auto;overflow:visible;display:block;background:#fff}#au-bar,#au-col,.au-layer{display:none!important}#au-stage{display:block}#au-frame{display:block;width:100%}}",
+  "@media print{html,body{height:auto;overflow:visible;display:block;background:#fff}#au-bar,#au-note,#au-col,.au-layer{display:none!important}#au-stage{display:block}#au-frame{display:block;width:100%}}",
 ].join("");
 
 // What the frame may ask the browser for. Same-origin frames already inherit
@@ -147,6 +164,8 @@ export function renderShell(
     contentType: string;
     shareUrl: string | null;
     descriptorUrl: string;
+    // Set when the address names one version rather than the stable link.
+    notice?: VersionNotice | null;
   },
 ): Response {
   const url = new URL(request.url);
@@ -171,11 +190,16 @@ export function renderShell(
   const carryHash =
     '(function(){var f=document.getElementById("au-frame"),h=location.hash;' +
     "if(h&&!/^#au=\\d+$/.test(h))f.src=location.pathname+location.search+h})()";
+  const notice = options.notice;
+  const note = notice
+    ? `<div id="au-note"${notice.current ? ' class="is-current"' : ""} role="status" data-au-version="${escapeHtml(notice.versionId)}">` +
+      `<span>${notice.html}</span><a href="${escapeHtml(notice.href)}">${notice.action}</a></div>`
+    : "";
   const html =
     `<!doctype html><html lang="en"><head><meta charset="utf-8">` +
     `<meta name="viewport" content="width=device-width,initial-scale=1">` +
     `<title>${title}</title><style>${SHELL_CSS}</style></head><body>` +
-    `<div id="au-bar"></div><div id="au-stage">` +
+    `<div id="au-bar"></div>${note}<div id="au-stage">` +
     `<iframe id="au-frame" name="${FRAME_NAME}" title="${title}" src="${escapeHtml(src)}" allow="${FRAME_ALLOW}" allowfullscreen></iframe>` +
     `<div id="au-col"></div></div><script>${carryHash}</script>` +
     `${widgetTags(config)}</body></html>`;

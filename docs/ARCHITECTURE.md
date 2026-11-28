@@ -134,6 +134,10 @@ Around the frame:
   hello; when that is not the bar's (an old version's "Open current", a
   publish since the bar was drawn), the tab starts over at the page's
   address so the bar and the comments match what is shown.
+- An address that names one version (`_v/{version_id}/`) gets a notice with
+  the way back to the stable link. The shell draws it between the bar and
+  the frame; the framed page is served without the strip it would carry as a
+  whole tab, which lies over the top of the page.
 - Ctrl/Cmd+P prints the page, not the bar. The browser's own Print gives the
   frame the page's full height for the print.
 - A page that refuses to be framed sends the tab to its own address, which

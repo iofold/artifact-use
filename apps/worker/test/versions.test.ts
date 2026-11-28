@@ -622,8 +622,8 @@ test("a signed-in member's browser sees a prior version with the banner and a wi
   assert.match(html, /this is not the current version/);
   assert.match(
     html,
-    // target="_top": under the bar the page is framed, and the bar has to be
-    // redrawn for the version the link leads to.
+    // target="_top": the strip is for a page that is the whole tab, and
+    // stays right if that page is ever shown in somebody's frame.
     new RegExp(
       `<a href="${PATH.replace(/\//g, "\\/")}" target="_top"[^>]*>Open current</a>`,
     ),

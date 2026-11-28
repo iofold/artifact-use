@@ -406,31 +406,55 @@ async function readText(env: Env, storageKey: string): Promise<string | null> {
   }
 }
 
-// The strip a browser sees at the top of a prior version. Server-rendered,
-// inline-styled, injected right after <body> so it needs nothing from the
-// page; the widget is injected separately and stays untouched. Its link
-// takes the whole tab: under the bar the page is in a frame, and the bar has
-// to be drawn again for the version the link leads to.
-export function versionBanner(
+// What a member is told when the address names one version: which one it is
+// and where the stable link is. Under the bar the shell says it, above the
+// page (shell.ts); a page that is the whole tab carries the strip below.
+export interface VersionNotice {
+  versionId: string;
+  current: boolean;
+  iso: string;
+  // Already escaped: the words, with the time marked up.
+  html: string;
+  action: string;
+  href: string;
+}
+
+export function versionNotice(
   env: Env,
   artifact: Artifact,
   version: ArtifactVersion,
-): string {
+): VersionNotice {
   const current = version.id === artifact.current_version_id;
   const when = new Date(
     Number(version.completed_at || version.created_at) * 1000,
   );
-  const stamp = when.toISOString().slice(0, 16).replace("T", " ") + " UTC";
-  const href = escapeHtml(publicArtifactPath(env, artifact.url_key));
-  const note = current
-    ? "this is the current version"
-    : "this is not the current version";
-  const action = current ? "Open stable link" : "Open current";
+  const iso = when.toISOString();
+  const stamp = iso.slice(0, 16).replace("T", " ") + " UTC";
+  return {
+    versionId: version.id,
+    current,
+    iso,
+    html:
+      `Viewing version from <time datetime="${iso}">${stamp}</time> · ` +
+      (current
+        ? "this is the current version"
+        : "this is not the current version"),
+    action: current ? "Open stable link" : "Open current",
+    href: publicArtifactPath(env, artifact.url_key),
+  };
+}
+
+// The strip on a prior version's page when nothing of ours is around it (dock
+// mode, a page that refused the frame). Server-rendered, inline-styled,
+// injected right after <body> so it needs nothing from the page; the widget
+// is injected separately and stays untouched. It lies over the top of the
+// page, which is why a page under the bar does not get it.
+export function versionBanner(notice: VersionNotice): string {
   return (
-    `<div id="au-version-banner" data-au-version="${escapeHtml(version.id)}" role="status" ` +
+    `<div id="au-version-banner" data-au-version="${escapeHtml(notice.versionId)}" role="status" ` +
     `style="position:fixed;top:0;left:0;right:0;z-index:2147483646;box-sizing:border-box;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;justify-content:center;padding:6px 14px;background:#1b2429;color:#f6f8f8;font:13px/1.4 Inter,ui-sans-serif,system-ui,-apple-system,sans-serif;box-shadow:0 1px 0 rgba(0,0,0,.25)">` +
-    `<span>Viewing version from <time datetime="${when.toISOString()}">${stamp}</time> · ${note}</span>` +
-    `<a href="${href}" target="_top" style="color:#9fe1d8;font-weight:600;text-decoration:underline">${action}</a>` +
+    `<span>${notice.html}</span>` +
+    `<a href="${escapeHtml(notice.href)}" target="_top" style="color:#9fe1d8;font-weight:600;text-decoration:underline">${notice.action}</a>` +
     `</div>`
   );
 }
