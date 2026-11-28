@@ -480,3 +480,92 @@ test("the two halves of the widget check who they are talking to", async () => {
   // One object on the page, not three.
   assert.doesNotMatch(source, /au-cta|au-launch|Get your agent to read this/);
 });
+
+test("the dock notices a small page control anywhere under it", async () => {
+  // The collision check is lifted out of the widget and run against a fake
+  // page: a 1440x900 window with a vertical scrollbar and one fixed round
+  // button. A member's dock is about 465px wide, and the check once probed
+  // only three columns of it, measured from the window's outer width, so a
+  // 54px button under the dock went unseen (found on staging, signed in).
+  const source = await readFile("apps/worker/src/widget/feedback.js", "utf8");
+  const probes = /\n  function probes\(start, len\) \{[\s\S]*?\n  \}\n/.exec(
+    source,
+  );
+  const busy = /\n  function cornerBusy\(at\) \{[\s\S]*?\n  \}\n/.exec(source);
+  assert.ok(probes && busy, "probes and cornerBusy are in the widget");
+
+  type Rect = { left: number; top: number; width: number; height: number };
+  const VIEW = { w: 1425, h: 900 }; // without the 15px scrollbar
+  const DOCK = { width: 465, height: 40, margin: 18 };
+  function cornerBusy(button: Rect, at = "br"): boolean {
+    const node = {
+      getBoundingClientRect: () => button,
+      matches: () => false,
+    };
+    const inside = (x: number, y: number) =>
+      x >= button.left &&
+      x <= button.left + button.width &&
+      y >= button.top &&
+      y <= button.top + button.height;
+    const left = VIEW.w - DOCK.margin - DOCK.width;
+    return new Function(
+      "document",
+      "dock",
+      "innerWidth",
+      "innerHeight",
+      "getComputedStyle",
+      "insideWidget",
+      "pageScrolls",
+      "INTERACTIVE",
+      `${probes![0]}${busy![0]}return cornerBusy;`,
+    )(
+      {
+        documentElement: { clientWidth: VIEW.w, clientHeight: VIEW.h },
+        body: {},
+        elementsFromPoint: (x: number, y: number) =>
+          inside(x, y) ? [node] : [],
+      },
+      {
+        getBoundingClientRect: () => ({
+          left,
+          right: left + DOCK.width,
+          width: DOCK.width,
+          height: DOCK.height,
+        }),
+      },
+      1440,
+      900,
+      () => ({ position: "fixed" }),
+      () => false,
+      () => true,
+      "button",
+    )(at);
+  }
+
+  const dockLeft = VIEW.w - DOCK.margin - DOCK.width;
+  const dockTop = VIEW.h - DOCK.margin - DOCK.height;
+  // Slide a 54px button along the dock's footprint: seen at every position.
+  for (let x = dockLeft - 50; x <= dockLeft + DOCK.width - 4; x += 3)
+    assert.equal(
+      cornerBusy({ left: x, top: dockTop - 16, width: 54, height: 54 }),
+      true,
+      `a button at x=${x}`,
+    );
+  // The staging case exactly: 54px, 20px from the right and bottom edges.
+  assert.equal(
+    cornerBusy({ left: 1351, top: 826, width: 54, height: 54 }),
+    true,
+  );
+  // Clear of the dock: beside it, above it, and in another corner.
+  for (const clear of [
+    { left: dockLeft - 80, top: dockTop, width: 54, height: 54 },
+    { left: 1351, top: dockTop - 80, width: 54, height: 54 },
+    { left: 20, top: 826, width: 54, height: 54 },
+  ])
+    assert.equal(cornerBusy(clear), false, JSON.stringify(clear));
+  // And the other bottom corner sees its own button.
+  assert.equal(
+    cornerBusy({ left: 20, top: 826, width: 54, height: 54 }, "bl"),
+    true,
+  );
+});
