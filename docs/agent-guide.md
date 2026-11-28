@@ -275,8 +275,8 @@ Artifact Use publishes static artifacts to https://artifacts.iofold.com.
   files; `artifact_manage` for list, stats, access, preview copy, upstream,
   share links, versions, promote, diff, move, delete; `artifact_comments` for
   the review loop.
-- Public artifacts show titles and descriptions in previews; protected
-  artifacts use a generic card. Default gate is `email`.
+- Link previews show the title and description to anyone who has the link,
+  for protected artifacts too. Default gate is `email`.
 - Report the live URL, gate level, slug and `url_key`, checks run, and any
   error body.
 ```
@@ -346,9 +346,11 @@ Results and errors:
   `invalid_gate_level`, `too_many_files`, `package_too_large`,
   `file_too_large`, ...). Read the code before retrying; a `401 token_expired`
   is not fixed by retrying.
-- Public artifacts show titles and descriptions in previews; protected
-  artifacts use a generic card. Pass a concise `description` or let HTML
-  publishes derive one. Never put credentials in published content.
+- Link previews show the title and description to anyone who has the link,
+  for protected artifacts too, so both must be fit for that reader. Pass a
+  concise `description`; without one, an HTML publish takes the page's
+  description metadata or its first paragraph. Never put credentials in
+  published content.
 - Default gate is `email` (the viewer's word, checked for syntax and a real
   mail domain, never verified); use `verified_email` — the "share with a
   client" preset — when every view must be attributable, `allowlist` for

@@ -59,7 +59,6 @@ import {
   normalizeEmail,
   nowSec,
   publicArtifactPath,
-  publicArtifactTitle,
   randomCode,
   randomId,
   requiresVerified,
@@ -210,8 +209,8 @@ export function renderGate(
 </form>`
       : "";
   return htmlPage(
-    publicArtifactTitle(artifact),
-    `<h1>${escapeHtml(publicArtifactTitle(artifact))}</h1>
+    artifact.title,
+    `<h1>${escapeHtml(artifact.title)}</h1>
 ${intro}
 ${notice ? `<p class="error" style="margin:16px 0 4px;padding:10px 12px;background:#fdf1f1;border-radius:6px">${escapeHtml(notice)}</p>` : ""}
 ${continueAs}
@@ -259,7 +258,7 @@ function otpSentResponse(
     ? `We sent a code to ${escapeHtml(email)} a few seconds ago. Use that one, or request a new code in ${retryAfter} seconds.`
     : "Use the link or enter the code we sent.";
   return htmlPage(
-    publicArtifactTitle(artifact),
+    artifact.title,
     `<h1>Check your email</h1>
 <p class="muted">${intro}</p>
 ${debug ? `<p class="muted">Debug code: <strong>${code}</strong></p>` : ""}
@@ -309,11 +308,7 @@ export async function handleGateRoute(
         60 * 60,
       );
       if (!emailLimit.allowed)
-        return rateLimitedResponse(
-          emailLimit,
-          request,
-          publicArtifactTitle(artifact),
-        );
+        return rateLimitedResponse(emailLimit, request, artifact.title);
       const shareLinkId = String(form.get("share_link_id") || "") || null;
       const redirectTo = safeArtifactRedirect(
         env,
@@ -407,7 +402,7 @@ export async function handleGateRoute(
       if (!viewer.member && !isAllowed(artifact, viewer.email))
         return wantsHtml(request)
           ? htmlPage(
-              publicArtifactTitle(artifact),
+              artifact.title,
               `<p class="error">This email is not allowed for this artifact.</p>`,
             )
           : error(
@@ -425,11 +420,7 @@ export async function handleGateRoute(
         60 * 60,
       );
       if (!sessionLimit.allowed)
-        return rateLimitedResponse(
-          sessionLimit,
-          request,
-          publicArtifactTitle(artifact),
-        );
+        return rateLimitedResponse(sessionLimit, request, artifact.title);
       const passed = await issueViewerSession(
         request,
         env,
@@ -494,7 +485,7 @@ export async function handleGateRoute(
       if (!isAllowed(artifact, email))
         return wantsHtml(request)
           ? htmlPage(
-              publicArtifactTitle(artifact),
+              artifact.title,
               `<p class="error">This email is not allowed for this artifact.</p>`,
             )
           : error(
@@ -544,11 +535,7 @@ export async function handleGateRoute(
       ] as const) {
         const result = await rateLimit(env, bucket, limit, windowSec);
         if (!result.allowed)
-          return rateLimitedResponse(
-            result,
-            request,
-            publicArtifactTitle(artifact),
-          );
+          return rateLimitedResponse(result, request, artifact.title);
       }
       await env.DB.prepare(
         `UPDATE viewer_tokens SET used_at = ?
@@ -617,11 +604,7 @@ export async function handleGateRoute(
       const identityBucket = `otp:verify:identity:15m:${artifact.id.slice(0, 80)}:${await hashRateKey(email)}`;
       const identityLimit = await rateLimit(env, identityBucket, 6, 15 * 60);
       if (!identityLimit.allowed)
-        return rateLimitedResponse(
-          identityLimit,
-          request,
-          publicArtifactTitle(artifact),
-        );
+        return rateLimitedResponse(identityLimit, request, artifact.title);
       const ipLimit = await rateLimit(
         env,
         `otp:verify:ip:10m:${await hashRateKey(requestIp(request))}`,
@@ -629,11 +612,7 @@ export async function handleGateRoute(
         10 * 60,
       );
       if (!ipLimit.allowed)
-        return rateLimitedResponse(
-          ipLimit,
-          request,
-          publicArtifactTitle(artifact),
-        );
+        return rateLimitedResponse(ipLimit, request, artifact.title);
       const row = await env.DB.prepare(
         "SELECT token FROM viewer_tokens WHERE artifact_id = ? AND email = ? AND code = ? AND used_at IS NULL AND expires_at >= ? ORDER BY created_at DESC LIMIT 1",
       )
@@ -642,7 +621,7 @@ export async function handleGateRoute(
       if (!row)
         return wantsHtml(request)
           ? htmlPage(
-              publicArtifactTitle(artifact),
+              artifact.title,
               `<p class="error">Invalid or expired code.</p>`,
             )
           : error(401, "invalid_code", "invalid or expired code");
@@ -723,11 +702,7 @@ export async function handleGateRoute(
           normalizePasscode(form.get("passcode")),
         );
         if (check.result === "limited")
-          return rateLimitedResponse(
-            check.limit,
-            request,
-            publicArtifactTitle(artifact),
-          );
+          return rateLimitedResponse(check.limit, request, artifact.title);
         if (check.result === "wrong")
           return wantsHtml(request)
             ? renderPasscodeGate(
@@ -788,7 +763,7 @@ async function startGoogleSignIn(
     60 * 60,
   );
   if (!limit.allowed)
-    return rateLimitedResponse(limit, request, publicArtifactTitle(artifact));
+    return rateLimitedResponse(limit, request, artifact.title);
   const state = randomId("gst");
   const headers = new Headers({
     Location: googleAuthorizeUrl(env, state),
@@ -885,11 +860,7 @@ async function finishGoogleSignIn(
     60 * 60,
   );
   if (!limit.allowed) {
-    const limited = rateLimitedResponse(
-      limit,
-      request,
-      publicArtifactTitle(artifact),
-    );
+    const limited = rateLimitedResponse(limit, request, artifact.title);
     limited.headers.append("Set-Cookie", identity);
     return withClear(limited);
   }
@@ -1102,7 +1073,7 @@ function emailDeliveryUnavailable(
       "verification email could not be sent; try again later",
     );
   const page = htmlPage(
-    publicArtifactTitle(artifact),
+    artifact.title,
     `<h1>Email temporarily unavailable</h1>
 <p class="error">No code was sent. Please try again later or ask the person who shared this artifact for help.</p>
 <p><a href="${escapeHtml(publicArtifactPath(env, artifact.url_key))}">Back to the artifact</a></p>`,
@@ -1386,8 +1357,8 @@ export function renderPasscodeGate(
   notice = "",
 ): Response {
   return htmlPage(
-    publicArtifactTitle(artifact),
-    `<h1>${escapeHtml(publicArtifactTitle(artifact))}</h1>
+    artifact.title,
+    `<h1>${escapeHtml(artifact.title)}</h1>
 <p class="muted">This link is protected. Enter the passcode you were given to continue.</p>
 ${notice ? `<p class="error">${escapeHtml(notice)}</p>` : ""}
 <form method="post" action="/_au/gate/link">
@@ -1425,7 +1396,7 @@ export function deadLinkResponse(
       { status: 410 },
     );
   const page = htmlPage(
-    publicArtifactTitle(artifact),
+    artifact.title,
     `<h1>This link no longer works</h1>
 <p class="error">${escapeHtml(copy)}</p>
 <p class="muted">Ask the person who shared it with you for a new link.</p>`,

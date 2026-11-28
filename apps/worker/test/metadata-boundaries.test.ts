@@ -8,11 +8,13 @@ import {
   artifactPreviewImageUrl,
 } from "../src/preview.ts";
 
-test("protected gate and preview metadata do not disclose title, description, version, or presence", async () => {
+// A link is recognisable before the gate: its holder sees the title and the
+// short description. Nothing else about the artifact is on that side.
+test("before the gate a link holder sees the title and summary, and not the version or who is watching", async () => {
   const f = fixture();
   const a = f.artifact("art_metadata");
-  a.title = "SECRET_TITLE";
-  a.description = "SECRET_PARAGRAPH";
+  a.title = "Board pack for March";
+  a.description = "Numbers and decisions for the March board meeting.";
   f.raw
     .prepare("UPDATE artifacts SET title=?,description=? WHERE id=?")
     .run(a.title, a.description, a.id);
@@ -27,12 +29,20 @@ test("protected gate and preview metadata do not disclose title, description, ve
   ]) {
     const r = await f.request(`/go/${a.url_key}/`, { headers });
     const html = await r.text();
-    assert.doesNotMatch(html, /SECRET_TITLE|SECRET_PARAGRAPH|ver_art_metadata/);
+    assert.match(html, /property="og:title" content="Board pack for March"/);
+    assert.match(
+      html,
+      /property="og:description" content="Numbers and decisions for the March board meeting\."/,
+    );
+    assert.match(html, /property="og:image" content="[^"]+\.png"/);
+    assert.doesNotMatch(
+      html,
+      /ver_art_metadata|PRIVATE_ARTIFACT_BYTES|PRIVATE_FILE_BYTES/,
+    );
   }
-  assert.doesNotMatch(
-    renderPreviewCardHtml(f.env, a, "text/html"),
-    /SECRET_TITLE|SECRET_PARAGRAPH/,
-  );
+  const card = renderPreviewCardHtml(f.env, a, "text/html");
+  assert.match(card, /Board pack for March/);
+  assert.match(card, /Numbers and decisions for the March board meeting\./);
   assert.doesNotMatch(artifactPreviewImageUrl(f.env, a), /ver_art_metadata/);
   const context = await f.request(
     `/_au/artifact-context?artifact_key=${a.url_key}`,

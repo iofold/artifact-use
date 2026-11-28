@@ -71,7 +71,7 @@ POST /api/v1/publish/html
 }
 ```
 
-The response includes `artifact.url_key` and `url`. Stable links use `/go/{readable-slug}-{128-bit-random-code}/`; existing six-character-code links remain valid. Browsers redirect to the artifact's isolated host. `artifact` is either a lower-case slug (a new artifact, or the same slug published earlier in this workspace) or an existing artifact's `url_key`; both republish the existing artifact in place, so passing a `url_key` never creates a duplicate. `gate_level` defaults to `email` on the first publish and is left unchanged on republish when omitted. Public artifacts show `description` in link previews; protected artifacts show a generic preview. When it is omitted for HTML, Artifact Use derives up to 200 characters from authored description metadata or the first paragraph.
+The response includes `artifact.url_key` and `url`. Stable links use `/go/{readable-slug}-{128-bit-random-code}/`; existing six-character-code links remain valid. Browsers redirect to the artifact's isolated host. `artifact` is either a lower-case slug (a new artifact, or the same slug published earlier in this workspace) or an existing artifact's `url_key`; both republish the existing artifact in place, so passing a `url_key` never creates a duplicate. `gate_level` defaults to `email` on the first publish and is left unchanged on republish when omitted. Link previews show the title and `description` to anyone who has the link, for protected artifacts too. When `description` is omitted for HTML, Artifact Use derives up to 200 characters from authored description metadata or the first paragraph.
 
 ## Publish Folder
 
@@ -367,11 +367,11 @@ Update the public link-preview envelope without republishing file bytes:
 PATCH /api/v1/artifacts/{artifact_key}
 {
   "title": "Claims review workspace",
-  "description": "A concise public summary shown in link previews."
+  "description": "A concise summary shown in link previews."
 }
 ```
 
-Public artifacts expose their title and description in previews. Protected artifacts expose a generic card without title, description, version, or file type. Current gate permissions protect every artifact file.
+Every artifact shows its title, description and file type in link previews, so the person who was sent a link can tell what it is before opening it. That holds for protected artifacts too: anyone who has the link can read those three, and nothing else. Current gate permissions protect every artifact file.
 
 Gate levels (`gate_level` on publish and on `PATCH`):
 

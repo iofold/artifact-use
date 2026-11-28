@@ -38,6 +38,20 @@ Notable changes to Artifact Use are documented here.
   - Needs live artifact HTML: per-artifact hosts or `ARTIFACT_SHARED_ORIGIN`.
     Browsers that do not send `Sec-Fetch-Dest` get the page with the dock.
   - The panel header no longer repeats Share and Admin; Admin is in the menu.
+- Link previews of protected artifacts show the artifact again. A link to an
+  `email`, `verified_email` or `allowlist` artifact pasted into Slack,
+  WhatsApp, iMessage and the like unfurls with the artifact's title, its
+  short description and the card drawn from them, and the gate page is
+  headed with the title. Since 2026-10-24 all of these said only "Protected
+  artifact · Sign in to view this protected artifact", so nobody could tell
+  what a link was before opening it.
+  - Anyone who has the link can therefore read the title, the description
+    and the file type. The files stay behind the gate, the preview does not
+    say how the artifact is gated, a protected card is not publicly cached,
+    and its image URL leaves out the version id.
+  - A description left out at publish is taken from the page's description
+    metadata or its first paragraph. Pass `description` when the first
+    paragraph should not be readable from the link alone.
 - Security: a comment's target could carry any address in its `path`, and
   the widget navigated to it when the comment was clicked, so a commenter
   could store a `javascript:` URL that ran as the artifact's page for whoever
