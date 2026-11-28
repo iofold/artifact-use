@@ -307,7 +307,7 @@ test("a page that refuses frames can ask to be left unframed", async () => {
   assert.match(source, /if \(bounces >= 3 && basePath\)/);
   assert.match(source, /CFG\.scripted === true &&/);
   assert.match(source, /!last\.touched &&/);
-  assert.match(source, /touched: !!\(ua && ua\.hasBeenActive\)/);
+  assert.match(source, /touched: sentOn \|\| !!\(ua && ua\.hasBeenActive\)/);
   // Only a script on this origin sending the tab here counts as a bounce:
   // the address bar, a reopened link and a person's click do not.
   const scripted = async (headers: Record<string, string>) =>
@@ -468,6 +468,16 @@ test("the two halves of the widget check who they are talking to", async () => {
   );
   assert.match(source, /frame\.contentWindow\.postMessage\(m, frameOrigin\);/);
   assert.doesNotMatch(source, /postMessage\([^)]*,\s*"\*"\)/);
+  // The page says which version it is, and a bar drawn for another version
+  // starts the tab over instead of describing the wrong one.
+  assert.match(source, /version: versionId,\n    \};\n  \}/);
+  assert.match(
+    source,
+    /m\.version !== versionId &&\s+startOver\(there\)\s+\)\s+return;/,
+  );
+  // Those restarts are the bar's own doing: they must not add up to "this
+  // page refuses to be framed".
+  assert.match(source, /sentOn = true;\n    location\.replace\(url\);/);
   // The address the frame reports must stay inside this artifact.
   assert.match(
     source,

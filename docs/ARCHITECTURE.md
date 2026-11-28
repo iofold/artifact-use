@@ -130,6 +130,10 @@ Around the frame:
   page that sends the tab to the gate (under our bar) or offers the page in a
   new tab (embedded elsewhere).
 - Error pages for framed requests allow same-origin framing.
+- The bar describes one version. The page says which version it is in its
+  hello; when that is not the bar's (an old version's "Open current", a
+  publish since the bar was drawn), the tab starts over at the page's
+  address so the bar and the comments match what is shown.
 - Ctrl/Cmd+P prints the page, not the bar. The browser's own Print gives the
   frame the page's full height for the print.
 - A page that refuses to be framed sends the tab to its own address, which

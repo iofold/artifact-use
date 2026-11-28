@@ -3190,19 +3190,54 @@
       (typeof d.title === "string" && d.title) || String(CFG.title || "");
     return moved;
   }
+  // The bar sends the tab on itself. Said out loud (`sentOn`) so the check
+  // for a page that refuses framing does not count these as its loop.
+  var sentOn = false;
+  function startOver(url) {
+    var k = "au_over_" + artifactKey;
+    try {
+      var last = JSON.parse(sessionStorage.getItem(k) || "null");
+      if (last && last.u === url && Date.now() - last.t < 10000) return false;
+      sessionStorage.setItem(k, JSON.stringify({ u: url, t: Date.now() }));
+    } catch (e) {
+      return false;
+    }
+    sentOn = true;
+    location.replace(url);
+    return true;
+  }
   function onFrameMessage(e) {
     if (!frame || e.source !== frame.contentWindow || e.origin !== frameOrigin)
       return;
     var m = e.data;
     if (!m || m.au !== 1 || typeof m.type !== "string") return;
     if (m.type === "hello") {
+      var to = part(m.path, "/");
+      var there =
+        to && to.charAt(1) !== "/" && to.indexOf("\\") < 0
+          ? to + part(m.search, "?") + part(m.hash, "#")
+          : "";
       // Another artifact's page ended up in this frame: give it its own tab.
       if (m.key !== artifactKey) {
-        var to = part(m.path, "/");
-        if (to && to.charAt(1) !== "/" && to.indexOf("\\") < 0)
-          location.replace(to + part(m.search, "?") + part(m.hash, "#"));
+        if (there) {
+          sentOn = true;
+          location.replace(there);
+        }
         return;
       }
+      // Another version of this one (the old version's "Open current", a
+      // link in the page, a publish since this bar was drawn): the bar and
+      // the comments would describe the wrong version, so the tab starts
+      // over at the page's address. Once per address, never in a loop.
+      if (
+        there &&
+        versionId &&
+        typeof m.version === "string" &&
+        m.version &&
+        m.version !== versionId &&
+        startOver(there)
+      )
+        return;
       pageReady = true;
       helloSinceLoad = true;
       postDown("welcome");
@@ -3259,6 +3294,7 @@
       hash: location.hash,
       title: document.title,
       height: docHeight(),
+      version: versionId,
     };
   }
   // A link that leaves the artifact leaves the frame too: most sites refuse
@@ -3372,10 +3408,11 @@
     // a script reopening the link, by what only that loop does: a script on
     // this origin sent the tab here with nobody asking (the server sees that
     // in the request and says so, `scripted`), it is not a reload, the last
-    // shell left seconds ago and nobody touched it. Three of those in a row
-    // and the server is asked to stop framing this artifact for a while (see
-    // BARE_COOKIE in shell.ts). Speed is not the signal: over a real network
-    // each turn of the loop takes a second.
+    // shell left seconds ago, nobody touched it and it did not send the tab
+    // on itself (see startOver). Three of those in a row and the server is
+    // asked to stop framing this artifact for a while (see BARE_COOKIE in
+    // shell.ts). Speed is not the signal: over a real network each turn of
+    // the loop takes a second.
     try {
       var loopKey = "au_shell_" + artifactKey;
       var last = JSON.parse(sessionStorage.getItem(loopKey) || "null");
@@ -3407,7 +3444,7 @@
             JSON.stringify({
               t: Date.now(),
               n: bounces,
-              touched: !!(ua && ua.hasBeenActive),
+              touched: sentOn || !!(ua && ua.hasBeenActive),
             }),
           );
         } catch (e) {}

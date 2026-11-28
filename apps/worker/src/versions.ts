@@ -408,7 +408,9 @@ async function readText(env: Env, storageKey: string): Promise<string | null> {
 
 // The strip a browser sees at the top of a prior version. Server-rendered,
 // inline-styled, injected right after <body> so it needs nothing from the
-// page; the widget is injected separately and stays untouched.
+// page; the widget is injected separately and stays untouched. Its link
+// takes the whole tab: under the bar the page is in a frame, and the bar has
+// to be drawn again for the version the link leads to.
 export function versionBanner(
   env: Env,
   artifact: Artifact,
@@ -428,7 +430,7 @@ export function versionBanner(
     `<div id="au-version-banner" data-au-version="${escapeHtml(version.id)}" role="status" ` +
     `style="position:fixed;top:0;left:0;right:0;z-index:2147483646;box-sizing:border-box;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;justify-content:center;padding:6px 14px;background:#1b2429;color:#f6f8f8;font:13px/1.4 Inter,ui-sans-serif,system-ui,-apple-system,sans-serif;box-shadow:0 1px 0 rgba(0,0,0,.25)">` +
     `<span>Viewing version from <time datetime="${when.toISOString()}">${stamp}</time> · ${note}</span>` +
-    `<a href="${href}" style="color:#9fe1d8;font-weight:600;text-decoration:underline">${action}</a>` +
+    `<a href="${href}" target="_top" style="color:#9fe1d8;font-weight:600;text-decoration:underline">${action}</a>` +
     `</div>`
   );
 }

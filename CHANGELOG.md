@@ -17,6 +17,10 @@ Notable changes to Artifact Use are documented here.
   - Agents, `curl` and `fetch()` still get the artifact's own HTML from the
     same URL; only a browser tab gets the bar.
   - Ctrl/Cmd+P and the menu's **Print** print the page, not the bar.
+  - Members opening an older version see it under the same bar ("v1 of 2,
+    not current"). The bar is redrawn whenever the page under it belongs to
+    another version, so "Open current" never leaves it describing the old
+    one.
   - New per-artifact setting `controls`: `bar` (default) or `dock`. Set it
     on `PATCH /api/v1/artifacts/{key}`, at publish time, with
     `artifact_manage set_access`, the CLI `gate` command, or **Page
