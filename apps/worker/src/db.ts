@@ -166,20 +166,26 @@ export async function getArtifactForOrg(
     .first<Artifact>();
 }
 
+// How a url_key ends: the artifact id's 32 hex characters, or the
+// six-character code that keys minted before 2026-10-24 still carry. When the
+// keys grew, this check still looked for six, so a republish by url_key
+// stopped finding the artifact and made a second one named after the key.
+const URL_KEY_TAIL = /-(?:[a-f0-9]{32}|[a-z0-9]{6})$/;
+
 async function artifactByUrlKeyInOrg(
   env: Env,
   orgId: string,
   candidate: string,
 ): Promise<Artifact | null> {
-  if (!/-[a-z0-9]{6}$/.test(candidate)) return null;
+  if (!URL_KEY_TAIL.test(candidate)) return null;
   const byKey = await getArtifactByUrlKey(env, candidate);
   return byKey && byKey.org_id === orgId ? byKey : null;
 }
 
 // The artifact a publish call names, if it exists in the workspace. Agents
-// routinely hand back the url_key they were given (slug plus the
-// six-character code) as the "artifact" on republish; treating it as a new
-// slug silently created duplicates, so both spellings resolve here.
+// routinely hand back the url_key they were given (slug plus the key's
+// tail) as the "artifact" on republish; treating it as a new slug silently
+// created duplicates, so both spellings resolve here.
 export async function findArtifactForPublish(
   env: Env,
   orgId: string,

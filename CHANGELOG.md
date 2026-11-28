@@ -38,6 +38,12 @@ Notable changes to Artifact Use are documented here.
   could store a `javascript:` URL that ran as the artifact's page for whoever
   clicked. The widget now follows only a plain path under the artifact
   (covering targets already stored) and the server stores nothing else.
+- Fixed: republishing with the `url_key` a publish returned made a second
+  artifact named after the key instead of a new version, or answered
+  `version_conflict` ("no published version yet") when `base_version_id` was
+  sent with it. Every publish result tells the agent to republish that way.
+  It broke on 2026-10-24, when url keys grew from a six-character code to 32
+  hex characters and the lookup still expected six. Both shapes resolve now.
 - Share from the artifact: members of the publishing workspace get a
   **Share** button on the artifact itself (beside the Comments launcher and
   in the panel header). It opens a share sheet in a small window: copy the
