@@ -168,6 +168,12 @@ test("public preview surfaces never disclose the artifact gate policy", async ()
       gateLevel,
     );
     assert.match(document, /LLM-agnostic artifacts with feedback loops\./);
+    // Whatever the gate, the person holding the link is told what it is.
+    for (const surface of [card, document]) {
+      assert.match(surface, /Launch brief &amp; next steps/, gateLevel);
+      assert.match(surface, /A concise rollout brief/, gateLevel);
+      assert.match(surface, /INTERACTIVE/, gateLevel);
+    }
   }
 });
 
@@ -218,7 +224,7 @@ test("link-preview clients are detected without treating normal browsers as craw
   );
 });
 
-test("gated crawler response is a 200 preview envelope and never leaks tracked-share data", async () => {
+test("a gated artifact unfurls with its title and summary, and never with tracked-share data", async () => {
   const state = servingEnv({
     artifact,
     share: { id: "share-secret", recipient_email: "viewer@example.com" },
@@ -236,9 +242,17 @@ test("gated crawler response is a 200 preview envelope and never leaks tracked-s
   assert.equal(response.status, 200);
   assert.match(response.headers.get("Content-Type") || "", /text\/html/);
   assert.match(body, /property="og:image"/);
-  assert.match(body, /<title>Protected artifact<\/title>/);
-  assert.doesNotMatch(body, /Launch brief|concise rollout/);
-  assert.doesNotMatch(body, /viewer@example\.com|share-secret/);
+  assert.match(body, /<title>Launch brief &amp; next steps<\/title>/);
+  assert.match(
+    body,
+    /property="og:title" content="Launch brief &amp; next steps"/,
+  );
+  assert.match(
+    body,
+    /property="og:description" content="A concise rollout brief covering milestones, owners, and launch risks\."/,
+  );
+  assert.doesNotMatch(body, /Protected artifact|Sign in to view/);
+  assert.doesNotMatch(body, /viewer@example\.com|share-secret|ver_preview/);
   assert.equal(state.bucketReads, 0);
 });
 
@@ -285,7 +299,7 @@ test("public non-HTML artifacts give known crawlers metadata rather than file by
   assert.equal(state.bucketReads, 0);
 });
 
-test("protected preview PNG is generic and never publicly cached", async () => {
+test("a protected artifact's card shows its title and summary and is never publicly cached", async () => {
   const png = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3]);
   const calls: Array<{ action: string; options: Record<string, unknown> }> = [];
   const writes: Array<{ key: string; bytes: Uint8Array }> = [];
@@ -328,16 +342,17 @@ test("protected preview PNG is generic and never publicly cached", async () => {
   assert.equal(calls.length, 1);
   assert.equal(calls[0]?.action, "screenshot");
   assert.deepEqual(calls[0]?.options.viewport, { width: 1200, height: 630 });
-  assert.match(String(calls[0]?.options.html), /Protected artifact/);
-  assert.doesNotMatch(
-    String(calls[0]?.options.html),
-    /Launch brief|concise rollout/,
-  );
+  const drawn = String(calls[0]?.options.html);
+  assert.match(drawn, /Launch brief &amp; next steps/);
+  assert.match(drawn, /A concise rollout brief/);
+  assert.doesNotMatch(drawn, /Protected artifact|Sign in to view/);
   assert.equal(writes.length, 1);
-  assert.match(writes[0]?.key || "", /^previews\/art_preview\/safe-v2\//);
+  // Not the namespace that still holds the generic cards drawn before.
+  assert.match(writes[0]?.key || "", /^previews\/art_preview\/titled-v3\//);
+  assert.doesNotMatch(url, /ver_preview/);
 });
 
-test("publish and MCP schemas expose public-safe summaries and editable previews", () => {
+test("publish and MCP schemas say who reads the summary and offer editable previews", () => {
   for (const tool of [artifactPublishTool, artifactUploadSessionTool]) {
     const description = tool.inputSchema.properties.description as {
       type?: string;
@@ -346,7 +361,10 @@ test("publish and MCP schemas expose public-safe summaries and editable previews
     };
     assert.equal(description.type, "string");
     assert.equal(description.maxLength, 200);
-    assert.match(description.description || "", /public/i);
+    assert.match(
+      description.description || "",
+      /anyone who has the link, for protected artifacts too/,
+    );
   }
   const action = artifactManageTool.inputSchema.properties.action as {
     enum?: string[];

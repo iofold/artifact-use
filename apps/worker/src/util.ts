@@ -92,14 +92,6 @@ export function artifactUrlKey(slug: string, id: string): string {
   return `${slug.slice(0, 30).replace(/-+$/, "")}-${entropy}`;
 }
 
-export function publicArtifactTitle(
-  artifact: Pick<Artifact, "title" | "gate_level">,
-): string {
-  return artifact.gate_level === "public"
-    ? artifact.title
-    : "Protected artifact";
-}
-
 export function artifactUrlCode(id: string): string {
   const compact = id
     .replace(/^[^_]*_/, "")

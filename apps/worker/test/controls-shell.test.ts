@@ -188,8 +188,11 @@ test("the shell is behind the gate like the page it frames", async () => {
   const gate = await top.text();
   assert.equal(top.headers.get("X-Artifact-Shell"), null);
   assert.doesNotMatch(gate, /id="au-frame"/);
-  assert.doesNotMatch(gate, /Synthetic art_gated/, "no title before the gate");
-  // With a session, the same tab gets the shell and the real title.
+  // The gate says what it guards, so a shared link is recognisable; the page
+  // stays behind it.
+  assert.match(gate, /<h1>Synthetic art_gated<\/h1>/);
+  assert.doesNotMatch(gate, /PRIVATE_ARTIFACT_BYTES|PRIVATE_FILE_BYTES/);
+  // With a session, the same tab gets the shell.
   const cookie = `${viewerCookieName(a.id)}=${encodeURIComponent(await f.viewer(a, { verified: false }))}`;
   const open = await f.request(`/go/${a.url_key}/`, {
     headers: { ...tab, Cookie: cookie },

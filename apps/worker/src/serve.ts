@@ -102,7 +102,6 @@ import {
   mimeFor,
   nowSec,
   publicArtifactPath,
-  publicArtifactTitle,
   publicArtifactUrl,
   requiresVerified,
   siteBaseUrl,
@@ -268,11 +267,7 @@ export async function servePublic(
       if (access.kind === "dead")
         return deadLinkResponse(request, artifact, access.state);
       if (access.kind === "limited")
-        return rateLimitedResponse(
-          access.limit,
-          request,
-          publicArtifactTitle(artifact),
-        );
+        return rateLimitedResponse(access.limit, request, artifact.title);
       if (access.kind === "pass") {
         const identity = shareLinkIdentity(access.link);
         if (wantsHtml(request) && request.method === "GET") {

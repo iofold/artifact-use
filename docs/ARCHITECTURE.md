@@ -45,9 +45,9 @@ Prior versions are served under `_v/{version_id}/` to the publishing workspace o
 
 ## Public Preview Envelope
 
-Public artifacts expose title and description metadata. Protected artifacts use generic metadata without title, description, version, or file type. The Worker injects Open Graph, X card, canonical, and artifact-favicon tags at the start of HTML heads. Known link-preview crawlers receive a small metadata document for every artifact type; they never receive gated artifact bytes, viewer sessions, tracked-share recipients, or share capability IDs.
+Every artifact exposes its title, description and entrypoint type to anyone who has its link, whatever the gate: a shared link has to say what it is before the person decides to open it. A protected artifact's preview carries nothing else, and does not say how the artifact is gated. The Worker injects Open Graph, X card, canonical, and artifact-favicon tags at the start of HTML heads. Known link-preview crawlers receive a small metadata document for every artifact type; they never receive gated artifact bytes, viewer sessions, tracked-share recipients, or share capability IDs.
 
-Preview images are deterministic 1200×630 proof sheets rendered through the `BROWSER` binding and cached in R2 under a versioned metadata revision. Only public cards render title, description, and entrypoint type. Protected cards use generic copy and are not publicly cached.
+Preview images are deterministic 1200×630 proof sheets rendered through the `BROWSER` binding and cached in R2 under a versioned metadata revision. Every card renders title, description, and entrypoint type. Protected cards are not publicly cached, and their image URL leaves out the version id.
 
 ## Folder Artifacts
 

@@ -73,7 +73,7 @@ export const artifactPublishTool: ToolSchema = {
         type: "string",
         maxLength: 200,
         description:
-          "A one- or two-sentence summary. Public artifacts show it in link previews; protected artifacts use a generic preview. If omitted for HTML, Artifact Use derives a summary from page metadata or the first paragraph.",
+          "A one- or two-sentence summary. Link previews show it, with the title, to anyone who has the link, for protected artifacts too, so write it for that reader. If omitted for HTML, Artifact Use derives a summary from page metadata or the first paragraph.",
       },
       gate_level: { type: "string", enum: [...GATE_LEVELS] },
       controls: controlsProperty,
@@ -115,7 +115,7 @@ export const artifactUploadSessionTool: ToolSchema = {
         type: "string",
         maxLength: 200,
         description:
-          "A one- or two-sentence summary. Public artifacts show it in link previews; protected artifacts use a generic preview. If omitted for HTML, Artifact Use derives a summary from page metadata or the first paragraph.",
+          "A one- or two-sentence summary. Link previews show it, with the title, to anyone who has the link, for protected artifacts too, so write it for that reader. If omitted for HTML, Artifact Use derives a summary from page metadata or the first paragraph.",
       },
       gate_level: { type: "string", enum: [...GATE_LEVELS] },
       controls: controlsProperty,
