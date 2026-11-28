@@ -2966,15 +2966,28 @@
       (!!b && b.scrollHeight > innerHeight + 4)
     );
   }
+  // Points across a span, close enough together (24px) that a small round
+  // button cannot sit between two of them.
+  function probes(start, len) {
+    var out = [],
+      n = Math.max(1, Math.ceil(len / 24));
+    for (var i = 0; i <= n; i++) out.push(start + 2 + ((len - 4) * i) / n);
+    return out;
+  }
+  // Would the dock, parked in this corner, sit on something of the page's?
+  // Its footprint is worked out the way the browser lays it out: against the
+  // viewport without its scrollbars, at the margin the dock really has.
   function cornerBusy(at) {
     if (!document.elementsFromPoint) return false;
-    var w = dock.offsetWidth || 260,
-      h = dock.offsetHeight || 40,
-      m = 18;
-    var cx = at.charAt(1) === "r" ? innerWidth - m - w / 2 : m + w / 2;
-    var cy = at.charAt(0) === "b" ? innerHeight - m - h / 2 : m + h / 2;
-    var xs = [cx - w / 2 + 8, cx, cx + w / 2 - 8];
-    var ys = [cy - h / 2 + 6, cy + h / 2 - 6];
+    var de = document.documentElement;
+    var vw = de.clientWidth || innerWidth,
+      vh = de.clientHeight || innerHeight;
+    var box = dock.getBoundingClientRect();
+    var w = box.width || 260,
+      h = box.height || 40,
+      m = box.width ? Math.max(0, Math.min(box.left, vw - box.right)) : 18;
+    var xs = probes(at.charAt(1) === "r" ? vw - m - w : m, w);
+    var ys = probes(at.charAt(0) === "b" ? vh - m - h : m, h);
     var limit = innerWidth * innerHeight * 0.4;
     var still = !pageScrolls();
     for (var i = 0; i < xs.length; i++)

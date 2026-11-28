@@ -26,7 +26,8 @@ Notable changes to Artifact Use are documented here.
     that must not be framed. The three floating objects (the agent bubble,
     the Share pill, the Comments launcher) are now one dock: it moves away
     from the page's own fixed controls, can be dragged to any corner, and
-    tucks to a tab on the edge.
+    tucks to a tab on the edge. It checks its whole footprint for those
+    controls, so a small button under a member's wider dock is seen too.
   - A page that refuses to be framed is detected (it reloads the tab onto
     itself) and served unframed with the dock for 30 minutes; set such an
     artifact to `dock`.
