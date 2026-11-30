@@ -41,6 +41,10 @@ Notable changes to Artifact Use are documented here.
     left side when dragged by its header (remembered per browser), and steps
     aside to a strip on the edge when **Locate** or re-anchoring points at
     something under it; the strip or the Comments button brings it back.
+  - The panel is only as tall as it needs to be. Comments start at up to
+    560 px (shorter when there are few) instead of the full height of the
+    window; drag the bottom edge to resize, double-click it to reset. **Hand
+    to your agent** opens as a card the height of its prompt.
   - Links stay the same. The tab's address and title follow the page inside
     the frame, including client-side routes, so reloading or copying the
     link lands where you were. Links that leave the artifact leave the frame.

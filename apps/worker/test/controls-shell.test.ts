@@ -675,6 +675,22 @@ test("comments float over the page instead of narrowing it", async () => {
     source,
     /\.au-col\.is-open\{position:fixed;left:0;right:0!important;[^}]*transform:none\}/,
   );
+  // It is as tall as its contents up to a default, not the height of the
+  // window; the reader's own height and the compact hand-off are opt-in states.
+  assert.match(
+    source,
+    /\.au-col\{[^}]*max-height:min\(560px,calc\(100% - 16px\)\)/,
+  );
+  assert.doesNotMatch(source, /\.au-col\{[^}]*bottom:8px/);
+  assert.match(source, /\.au-col\.is-sized\{height:var\(--au-col-h\)/);
+  assert.match(
+    source,
+    /\.au-col\.is-agent \.au-list,[^{]*\{display:none!important\}/,
+  );
+  assert.match(
+    source,
+    /\.au-col \.au-col-size,?[^{]*\{display:none!important\}/,
+  );
   // It steps aside for what the reader asked to see, and only then.
   assert.match(source, /else if \(type === "located"\) onLocated\(d\);/);
   assert.match(

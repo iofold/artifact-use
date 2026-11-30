@@ -98,7 +98,10 @@ An artifact has a `controls_mode`: `bar` (the default) or `dock`
   ours, the shell: a bar (title, version, who can open it, Comments, Share,
   the agent hand-off, a menu) above a frame that loads the artifact from the
   same URL. Comments open in a panel that floats over the right of the frame;
-  the frame keeps its width, so the artifact does not reflow. The panel
+  the frame keeps its width, so the artifact does not reflow. The panel is
+  as tall as its contents, up to 560 px until the reader drags its bottom
+  edge to a height of their own (remembered per browser); the agent hand-off
+  shows alone, at the height of its three-line prompt. The panel
   leaves the page's own scrollbar clear, can be dragged by its header to the
   left side, and steps aside to a strip on the edge when it would cover an
   element the reader asked to locate or is re-anchoring a comment to. On a
