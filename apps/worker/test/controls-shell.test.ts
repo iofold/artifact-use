@@ -664,3 +664,23 @@ test("the dock notices a small page control anywhere under it", async () => {
     true,
   );
 });
+
+test("comments float over the page instead of narrowing it", async () => {
+  const source = await readFile("apps/worker/src/widget/feedback.js", "utf8");
+  // The panel is laid over the stage: the frame beside it is never resized.
+  assert.match(source, /\.au-col\{display:none;position:absolute;/);
+  assert.doesNotMatch(source, /\.au-col\{[^}]*flex:0 0 min\(420px/);
+  // On a phone it is the sheet, whatever side or state the desktop left it in.
+  assert.match(
+    source,
+    /\.au-col\.is-open\{position:fixed;left:0;right:0!important;[^}]*transform:none\}/,
+  );
+  // It steps aside for what the reader asked to see, and only then.
+  assert.match(source, /else if \(type === "located"\) onLocated\(d\);/);
+  assert.match(
+    source,
+    /if \(reanchorFor\) \{\s+asideForPick = true;\s+setAside\(true\);/,
+  );
+  const shell = await readFile("apps/worker/src/shell.ts", "utf8");
+  assert.match(shell, /#au-stage\{[^}]*position:relative/);
+});
