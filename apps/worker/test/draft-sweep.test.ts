@@ -100,7 +100,7 @@ test("old drafts are purged from D1 and R2, then the empty shell artifact goes",
     ),
   );
   // one batch for the version purge, one for the artifact delete
-  assert.equal(statements.length, 2 + 9);
+  assert.equal(statements.length, 2 + 10);
 });
 
 test("stale pending connect requests are marked expired by the sweep", async () => {

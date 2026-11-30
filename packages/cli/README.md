@@ -8,7 +8,7 @@ comments. Built for coding agents and shell workflows; every command takes
 
 ```bash
 export ARTIFACT_USE_API_BASE=https://artifacts.iofold.com
-export ARTIFACT_USE_TOKEN='au_creator_...'   # mint at /admin/connect
+export ARTIFACT_USE_TOKEN='au_...'   # mint at /admin/connect
 
 npx -y artifact-use-cli publish-folder --json '{
   "artifact": "claims-demo",

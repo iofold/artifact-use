@@ -67,9 +67,16 @@ const PATTERNS: Pattern[] = [
     regex: /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]*/g,
   },
   {
-    // This service's own creator tokens: au_creator_<payload>.<signature>.
+    // This service's own creator tokens, as minted before migration 0025:
+    // au_creator_<payload>.<signature>.
     kind: "artifact_use_creator_token",
     regex: /\bau_creator_[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}/g,
+  },
+  {
+    // And since: au_ (creator) or auv_ (hand-off) and 32 letters and digits.
+    kind: "artifact_use_creator_token",
+    regex: /\bauv?_[0-9A-Za-z]{32}(?![0-9A-Za-z_-])/g,
+    accept: (secret) => letterAndDigit(secret),
   },
   {
     // Plain, JSON-keyed, and env-file assignments: client_secret = "…",

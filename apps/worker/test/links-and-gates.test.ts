@@ -121,6 +121,7 @@ function linkState(
     rateDeletes: [] as string[],
     bucketReads: 0,
     inserts: [] as unknown[][],
+    tokens: [] as Record<string, unknown>[],
   };
   const db = {
     prepare(sql: string) {
@@ -142,6 +143,12 @@ function linkState(
             const row = store.get(String(statement.values[0]));
             return row && row.artifact_id === statement.values[1] ? row : null;
           }
+          if (sql.includes("FROM creator_tokens WHERE token_hash = ?"))
+            return (
+              state.tokens.find(
+                (row) => row.token_hash === statement.values[0],
+              ) || null
+            );
           if (sql.includes("FROM creator_tokens"))
             return { revoked_at: null, last_used_at: null };
           if (sql.includes("FROM artifact_versions")) return version;
@@ -164,6 +171,23 @@ function linkState(
           return { results: [] };
         },
         async run() {
+          if (sql.includes("INSERT INTO creator_tokens")) {
+            const v = statement.values;
+            state.tokens.push({
+              id: v[0],
+              org_id: v[1],
+              user_id: v[2],
+              label: v[3],
+              scope: v[5],
+              created_at: v[6],
+              expires_at: v[7],
+              token_hash: v[8],
+              email: v[9],
+              revoked_at: null,
+              last_used_at: null,
+            });
+            return { meta: { changes: 1 } };
+          }
           if (sql.includes("INSERT INTO views")) {
             state.viewWrites.push(statement.values);
             return {

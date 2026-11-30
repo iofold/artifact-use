@@ -27,6 +27,7 @@ import {
 } from "./serve";
 import {
   backfillFileHashes,
+  deleteExpiredDelegatedTokens,
   expireStaleConnectRequests,
   notifyExpiringTokens,
   retryWebhookDeliveries,
@@ -69,6 +70,7 @@ export default {
     ctx.waitUntil(sweepAbandonedUploads(env));
     ctx.waitUntil(notifyExpiringTokens(env));
     ctx.waitUntil(expireStaleConnectRequests(env));
+    ctx.waitUntil(deleteExpiredDelegatedTokens(env));
     ctx.waitUntil(backfillFileHashes(env));
     ctx.waitUntil(retryWebhookDeliveries(env));
   },

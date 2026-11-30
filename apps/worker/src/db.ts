@@ -623,6 +623,7 @@ export async function deleteArtifact(
     byArtifact("DELETE FROM artifact_versions WHERE artifact_id = ?"),
     byArtifact("DELETE FROM comments WHERE artifact_id = ?"),
     byArtifact("DELETE FROM viewer_tokens WHERE artifact_id = ?"),
+    byArtifact("DELETE FROM delegated_tokens WHERE artifact_id = ?"),
     byArtifact("DELETE FROM views WHERE artifact_id = ?"),
     byArtifact("DELETE FROM share_links WHERE artifact_id = ?"),
     byArtifact("DELETE FROM legacy_artifact_paths WHERE artifact_id = ?"),

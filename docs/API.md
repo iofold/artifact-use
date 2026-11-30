@@ -1,7 +1,7 @@
 # REST API
 
 All creator/admin endpoints require a bearer token — either a WorkOS
-OAuth/AuthKit access token or an `au_creator_...` creator token minted from the
+OAuth/AuthKit access token or an `au_...` creator token minted from the
 admin's Connect page (`/admin/connect`):
 
 ```http

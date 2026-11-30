@@ -4,6 +4,24 @@ Notable changes to Artifact Use are documented here.
 
 ## Unreleased
 
+- Shorter tokens and prompts. A creator token is now `au_` and 32 random
+  letters and digits (35 characters) instead of a signed copy of its own
+  record (about 520). Only its hash is stored; verifying it is the one lookup
+  the revocation check already made. Tokens minted before this keep working
+  until they expire. Migration `0025_short_tokens.sql`; apply it before
+  deploying.
+  - "Connect an agent" hands over three lines instead of seven (about 300
+    characters, down from about 1,025): where to read, what the token is for,
+    the token. What the dropped lines said is in `/llms.txt`.
+  - "Hand to your agent" hands over three lines (about 400 characters, down
+    from about 1,800) with an `auv_` token of 36 characters instead of 320.
+    The prompt points at the artifact's `_au/index.json`, which already lists
+    the files and the comment calls the old prompt spelled out. The token
+    still covers one artifact, read and comment, for at most a day.
+  - The secret scan on publish recognises both new formats.
+- Fixed: a `401` whose message was not one line of plain text (a database
+  error quoting a statement) could not be written into `WWW-Authenticate` and
+  came back as a `500`.
 - Deploy guide: the AuthKit settings are listed by name, and the Sign-up URL
   is to be left empty. The guide used to list `/signup` among the URLs to
   configure; set as the application's Sign-up URL, it makes AuthKit's sign-up

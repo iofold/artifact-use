@@ -16,7 +16,7 @@ harness cannot speak hosted MCP with OAuth; otherwise prefer
       "args": ["-y", "artifact-use-mcp"],
       "env": {
         "ARTIFACT_USE_API_BASE": "https://artifacts.iofold.com",
-        "ARTIFACT_USE_TOKEN": "au_creator_..."
+        "ARTIFACT_USE_TOKEN": "au_..."
       }
     }
   }
