@@ -32,9 +32,15 @@ Notable changes to Artifact Use are documented here.
   a browser now shows a slim bar (title, when it was published, **Comments**
   with the open count, **Hand to your agent**, a menu; members also see the
   version, who can open the page and **Share**) and runs the page in a frame
-  under it. Comments open in a column beside the page instead of over it, and
-  as a sheet on a phone. Nothing of ours is drawn on the artifact, so it no
-  longer covers a page's own corner buttons.
+  under it. Comments open in a panel that floats over the right of the page,
+  and as a sheet on a phone. Nothing of ours is drawn on the artifact, so it
+  no longer covers a page's own corner buttons.
+  - The page keeps its full width when Comments opens. The panel first
+    shipped as a column that narrowed the page, which made dashboards and
+    fixed layouts reflow. It leaves the page's scrollbar clear, moves to the
+    left side when dragged by its header (remembered per browser), and steps
+    aside to a strip on the edge when **Locate** or re-anchoring points at
+    something under it; the strip or the Comments button brings it back.
   - Links stay the same. The tab's address and title follow the page inside
     the frame, including client-side routes, so reloading or copying the
     link lands where you were. Links that leave the artifact leave the frame.

@@ -186,6 +186,7 @@
       '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.2l1.2 3.6L12.8 7 9.2 8.2 8 11.8 6.8 8.2 3.2 7l3.6-1.2zM12.6 11.2l.4 1.2 1.2.4-1.2.4-.4 1.2-.4-1.2-1.2-.4 1.2-.4z"/></svg>',
     more: '<svg viewBox="0 0 16 16" aria-hidden="true"><g fill="currentColor" stroke="none"><circle cx="3.5" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="12.5" cy="8" r="1.1"/></g></svg>',
     grip: '<svg viewBox="0 0 8 16" aria-hidden="true"><g fill="currentColor" stroke="none"><circle cx="2" cy="4" r="1"/><circle cx="6" cy="4" r="1"/><circle cx="2" cy="8" r="1"/><circle cx="6" cy="8" r="1"/><circle cx="2" cy="12" r="1"/><circle cx="6" cy="12" r="1"/></g></svg>',
+    back: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     lock: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 7.5h7v5h-7zM6 7.5V5.6a2 2 0 0 1 4 0v1.9"/></svg>',
     brand:
       '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="1" width="18" height="18" rx="5" fill="#0c585b" stroke="none"/><path d="M5.5 8.2h5.2M5.5 11.8h8.4" stroke="#fff" stroke-width="1.8"/><circle cx="13.6" cy="8.2" r="1.7" fill="#f3a712" stroke="none"/></svg>',
@@ -1325,6 +1326,10 @@
     var targetY = Math.max(0, rect.y - innerHeight / 2 + rect.h / 2);
     scrollTo({ top: targetY, behavior: smoothScroll() });
     ghost._rect = rect;
+    pageEvent("located", {
+      left: rect.x - scrollX,
+      right: rect.x - scrollX + rect.w,
+    });
     setTimeout(function () {
       ghostLabel.textContent = note || "Approximate location";
       ghost.style.display = "block";
@@ -1342,6 +1347,8 @@
       // 2/3. Found and visible / off-screen -> scroll into view + pulse.
       markT = t;
       e.scrollIntoView({ block: "center", behavior: smoothScroll() });
+      var er = e.getBoundingClientRect();
+      pageEvent("located", { left: er.left, right: er.right });
       setTimeout(function () {
         update();
         pulse();
@@ -2030,6 +2037,130 @@
       if (c) focusComment(c);
     } else if (type === "toast") showToast(String(d.msg || "").slice(0, 200));
     else if (type === "health") setHealth(d.map);
+    else if (type === "located") onLocated(d);
+  }
+  // ---- the floating panel under the bar ----
+  // The panel floats over the right of the page instead of narrowing it, so
+  // it can sit on the very thing the reader asked to see. Then it steps
+  // aside: it slides off to a strip on the edge, and comes back when the
+  // strip or the bar's Comments button is pressed.
+  var colBack = null;
+  var colSide = "right";
+  var asideForPick = false;
+  function floating() {
+    return MODE === "host" && !!colEl && !mobileSheet();
+  }
+  // Right by default; the reader drags the header to put it on the left, off
+  // whatever they want to click, and it stays there for this browser.
+  function setColSide(side) {
+    colSide = side === "left" ? "left" : "right";
+    if (!colEl) return;
+    colEl.classList.toggle("at-left", colSide === "left");
+    colEl.style.transition = "";
+    colEl.style.left = "";
+    placeCol();
+    try {
+      localStorage.setItem("au_col_side", colSide);
+    } catch (e) {}
+  }
+  function dragCol(e) {
+    if (!floating() || colEl.classList.contains("is-aside")) return;
+    var head = e.currentTarget;
+    var stage = colEl.parentNode.getBoundingClientRect();
+    var start = colEl.getBoundingClientRect();
+    var dx = e.clientX - start.left;
+    var moved = false;
+    function onMove(ev) {
+      if (!moved && Math.abs(ev.clientX - e.clientX) < 4) return;
+      moved = true;
+      var x = ev.clientX - stage.left - dx;
+      x = Math.max(8, Math.min(stage.width - start.width - 8, x));
+      colEl.style.transition = "none";
+      colEl.style.left = x + "px";
+      colEl.style.right = "auto";
+    }
+    function onUp() {
+      document.documentElement.classList.remove("au-dragging");
+      head.removeEventListener("pointermove", onMove);
+      head.removeEventListener("pointerup", onUp);
+      head.removeEventListener("pointercancel", onUp);
+      try {
+        head.releasePointerCapture(e.pointerId);
+      } catch (ex) {}
+      if (!moved) return;
+      var r = colEl.getBoundingClientRect();
+      setColSide(
+        r.left + r.width / 2 < stage.left + stage.width / 2 ? "left" : "right",
+      );
+    }
+    e.preventDefault();
+    document.documentElement.classList.add("au-dragging");
+    try {
+      head.setPointerCapture(e.pointerId);
+    } catch (ex) {}
+    head.addEventListener("pointermove", onMove);
+    head.addEventListener("pointerup", onUp);
+    head.addEventListener("pointercancel", onUp);
+  }
+  function setAside(on) {
+    if (!colEl) return;
+    on = !!on && floating() && panel.classList.contains("is-open");
+    colEl.classList.toggle("is-aside", on);
+    if (on && !colBack) {
+      colBack = el("button", "au-col-back");
+      colBack.type = "button";
+      colBack.title = "Show comments";
+      colBack.setAttribute("aria-label", "Show comments");
+      // A tab in the bar's own colours, so it reads as a control and not as
+      // a blank edge: which way it opens, and what is behind it.
+      var tab = el("span", "au-col-tab");
+      tab.appendChild(icon("back"));
+      tab.appendChild(icon("comment"));
+      colBack.appendChild(tab);
+      colBack.onclick = function () {
+        setAside(false);
+        try {
+          panel.focus();
+        } catch (e) {}
+      };
+      colEl.appendChild(colBack);
+    }
+    if (on) panel.setAttribute("inert", "");
+    else panel.removeAttribute("inert");
+  }
+  // Keeps the page's own scrollbar clear of the panel, where the frame's
+  // document can be measured (a PDF or an image cannot; it gets the margin).
+  function placeCol() {
+    if (!colEl) return;
+    var bar = 0;
+    if (floating()) {
+      try {
+        var w = frame.contentWindow;
+        bar = Math.max(
+          0,
+          Math.min(
+            24,
+            w.innerWidth - w.document.documentElement.clientWidth || 0,
+          ),
+        );
+      } catch (e) {
+        bar = 0;
+      }
+    }
+    colEl.style.right = floating() && colSide !== "left" ? 8 + bar + "px" : "";
+  }
+  // The page says where the located element sits, left to right, in its own
+  // viewport. If the panel is over any of it, the panel steps aside.
+  function onLocated(d) {
+    if (!floating() || !panel.classList.contains("is-open")) return;
+    if (colEl.classList.contains("is-aside")) return;
+    var c = colEl.getBoundingClientRect();
+    var f = frame.getBoundingClientRect();
+    var left = Number(d.left);
+    var right = Number(d.right);
+    if (!isFinite(left) || !isFinite(right)) return;
+    if (right > c.left - f.left + 4 && left < c.right - f.left - 4)
+      setAside(true);
   }
   function setHealth(map) {
     var next = {};
@@ -2122,6 +2253,12 @@
     }
     document.addEventListener("keydown", onKey, true);
     toPage("pick", { on: true });
+    // Re-anchoring needs the whole page and nothing from the panel. Writing a
+    // comment needs the panel, so there it stays where the reader put it.
+    if (reanchorFor) {
+      asideForPick = true;
+      setAside(true);
+    }
   }
   function endSelect() {
     var wasComposing = selecting && !reanchorFor;
@@ -2131,6 +2268,10 @@
     hideTop(banner);
     document.removeEventListener("keydown", onKey, true);
     toPage("pick", { on: false });
+    if (asideForPick) {
+      asideForPick = false;
+      setAside(false);
+    }
     if (wasComposing) {
       renderSelectState();
       // Esc/cancel strands focus on the page; return it to the open composer.
@@ -2403,8 +2544,10 @@
     panel.classList.add("is-open");
     btn.setAttribute("aria-expanded", "true");
     closeMenu();
-    if (MODE === "host") colEl.classList.add("is-open");
-    else {
+    if (MODE === "host") {
+      colEl.classList.add("is-open");
+      placeCol();
+    } else {
       showTop(panel);
       restorePanelPos();
       placeDock();
@@ -2425,8 +2568,10 @@
   function close() {
     panel.classList.remove("is-open");
     btn.setAttribute("aria-expanded", "false");
-    if (MODE === "host") colEl.classList.remove("is-open");
-    else {
+    if (MODE === "host") {
+      setAside(false);
+      colEl.classList.remove("is-open");
+    } else {
       hideTop(panel);
       placeDock();
     }
@@ -2496,8 +2641,12 @@
     if (pos) applyPanelPos(clampPanelPos(pos.x, pos.y));
   }
   $("[data-head]").addEventListener("pointerdown", function (e) {
-    if (MODE === "host" || mobileSheet()) return;
+    if (mobileSheet()) return;
     if (e.target.closest && e.target.closest("button,a")) return;
+    if (MODE === "host") {
+      dragCol(e);
+      return;
+    }
     var r = panel.getBoundingClientRect();
     var dx = e.clientX - r.left,
       dy = e.clientY - r.top,
@@ -2547,7 +2696,9 @@
 
   // ---- wire up ----
   btn.onclick = function () {
-    if (panel.classList.contains("is-open")) close();
+    // Stepped aside: the button brings the panel back, it does not close it.
+    if (colEl && colEl.classList.contains("is-aside")) setAside(false);
+    else if (panel.classList.contains("is-open")) close();
     else open();
   };
   $("[data-min]").onclick = close;
@@ -2633,6 +2784,10 @@
       .querySelectorAll("textarea.au-text:not([readonly])")
       .forEach(autoSizeTextarea);
     closeMenu();
+    if (MODE === "host") {
+      if (!floating()) setAside(false);
+      placeCol();
+    }
     if (mobileSheet()) {
       clearPanelPos();
       return;
@@ -3088,6 +3243,10 @@
     barHost.classList.add("au-root");
     barHost.appendChild(bar);
     colEl.className = "au-root au-col";
+    try {
+      if (localStorage.getItem("au_col_side") === "left") colSide = "left";
+    } catch (e) {}
+    colEl.classList.toggle("at-left", colSide === "left");
     colEl.appendChild(panel);
     root.appendChild(banner);
     root.appendChild(menu);
@@ -3258,6 +3417,7 @@
   }
   // A new document in the frame knows nothing: tell it everything again.
   function onPageReady() {
+    placeCol();
     health = {};
     renderList(allComments);
     renderPins();
@@ -3516,11 +3676,27 @@
       ".au-bar .au-cbtn-comments:hover{background:#0e2d30}",
       '.au-bar .au-cbtn-comments[aria-expanded="true"]{background:#0c585b}',
       '.au-bar .au-cbtn-more[aria-expanded="true"]{background:#dfe8e5}',
-      // The comments column: beside the frame, which narrows to make room.
-      ".au-col{display:none;flex:0 0 min(420px,46vw);min-width:0;background:#fff;border-left:1px solid #c9d5d1}",
+      // The comments panel floats over the right of the page; the page keeps
+      // its width. `right` is set in placeCol to clear the page's scrollbar.
+      ".au-col{display:none;position:absolute;top:8px;right:8px;bottom:8px;z-index:5;width:min(420px,calc(100% - 16px));min-width:0;background:#fff;border:1px solid #c2cfcb;border-radius:12px;box-shadow:0 14px 40px rgba(8,30,32,.22),0 2px 6px rgba(8,30,32,.08);overflow:hidden;transition:transform .2s ease}",
       ".au-col.is-open{display:flex}",
       ".au-col .au-panel{position:relative;inset:auto;display:flex;width:100%;height:100%;max-height:none;border:0;border-radius:0;box-shadow:none;z-index:auto}",
-      ".au-col .au-head{cursor:default;touch-action:auto}",
+      // Stepped aside: a strip on the edge that brings it back.
+      ".au-col.is-aside{transform:translateX(calc(100% - 36px));border-color:#12383b}",
+      ".au-col .au-col-back{display:none;position:absolute;inset:0;z-index:2;align-items:center;justify-content:flex-start;width:100%;padding:0;border:0;background:#12383b;color:#fff;cursor:pointer}",
+      ".au-col.is-aside .au-col-back{display:flex}",
+      ".au-col .au-col-back:hover{background:#0e2d30}",
+      ".au-col .au-col-back:focus-visible{outline:2px solid #d8ff4a;outline-offset:-4px}",
+      ".au-col .au-col-tab{display:flex;flex-direction:column;align-items:center;gap:12px;width:36px}",
+      ".au-col .au-col-tab svg{width:18px;height:18px}",
+      ".au-col.at-left{left:8px;right:auto}",
+      ".au-col.at-left.is-aside{transform:translateX(calc(-100% + 36px))}",
+      ".au-col.at-left .au-col-back{justify-content:flex-end}",
+      ".au-col.at-left .au-col-tab .au-ic:first-child svg{transform:rotate(180deg)}",
+      // While the panel is dragged the frame must not swallow the pointer.
+      ".au-dragging #au-frame{pointer-events:none}",
+      ".au-dragging,.au-dragging *{user-select:none}",
+      ".au-col .au-head{touch-action:none}",
       ".au-layer .au-banner{top:56px}",
       // ---- the dock (on the artifact's own page) ----
       ".au-dock{position:fixed;z-index:2147483647;display:flex;align-items:center;height:40px;padding:0 4px;border-radius:12px;background:#12383b;color:#fff;box-shadow:0 8px 24px rgba(8,30,32,.28),0 0 0 1px rgba(255,255,255,.16);touch-action:none;user-select:none;-webkit-user-select:none}",
@@ -3730,12 +3906,12 @@
         // The bar keeps the title, Comments and the menu; the rest moves in.
         ".au-bar{gap:8px;padding:0 8px 0 10px}.au-bar .au-controls{gap:8px}.au-bar .au-cbtn{height:36px}.au-bar .au-cbtn-comments{min-width:44px;justify-content:center}.au-bar .au-cbtn.is-icon{width:44px}.au-bar .au-cbtn-comments .au-cbtn-label,.au-bar .au-cbtn-share,.au-bar .au-cbtn-agent{display:none}.au-menu-item{min-height:44px}.au-menu-item.is-narrow{display:flex}" +
         // The comments column becomes a sheet over the page.
-        ".au-col.is-open{position:fixed;left:0;right:0;bottom:0;z-index:20;height:82dvh;border-left:0;border-radius:16px 16px 0 0;box-shadow:0 -12px 40px rgba(8,30,32,.25);overflow:hidden}.au-col .au-panel{height:100%;max-height:none}}",
+        ".au-col.is-open{position:fixed;left:0;right:0!important;top:auto;bottom:0;z-index:20;width:auto;height:82dvh;border:0;border-radius:16px 16px 0 0;box-shadow:0 -12px 40px rgba(8,30,32,.25);overflow:hidden;transform:none}.au-col .au-panel{height:100%;max-height:none}.au-col .au-col-back{display:none!important}}",
       // The bar sheds detail before it sheds controls.
       "@media (max-width:1040px){.au-bar-chip{display:none}}",
       "@media (max-width:860px){.au-bar-meta{display:none}.au-bar .au-cbtn-agent .au-cbtn-label{display:none}.au-bar .au-cbtn-agent{width:30px;padding:0;justify-content:center}}",
       // Respect reduced-motion preferences.
-      "@media (prefers-reduced-motion:reduce){.au-mark.au-pulse,.au-skel-line,.au-panel.is-busy .au-loadbar,.au-pin:hover,.au-cbtn:active,.au-item.is-pending.au-enter,.au-reply.is-pending.au-enter{animation:none;transition:none}}",
+      "@media (prefers-reduced-motion:reduce){.au-mark.au-pulse,.au-skel-line,.au-panel.is-busy .au-loadbar,.au-pin:hover,.au-cbtn:active,.au-item.is-pending.au-enter,.au-reply.is-pending.au-enter,.au-col{animation:none;transition:none}}",
     ].join("");
   }
 })();

@@ -97,9 +97,12 @@ An artifact has a `controls_mode`: `bar` (the default) or `dock`
 - **bar**: a browser tab that opens an artifact page gets a small document of
   ours, the shell: a bar (title, version, who can open it, Comments, Share,
   the agent hand-off, a menu) above a frame that loads the artifact from the
-  same URL. Comments open in a column beside the frame, which narrows to
-  make room; on a phone they are a sheet. Nothing of ours is drawn on the
-  artifact.
+  same URL. Comments open in a panel that floats over the right of the frame;
+  the frame keeps its width, so the artifact does not reflow. The panel
+  leaves the page's own scrollbar clear, can be dragged by its header to the
+  left side, and steps aside to a strip on the edge when it would cover an
+  element the reader asked to locate or is re-anchoring a comment to. On a
+  phone it is a sheet. Nothing of ours is drawn on the artifact.
 - **dock**: the artifact is the whole tab and one floating control sits on
   it. It moves away from the page's own fixed controls, can be dragged to any
   corner and tucked to the edge. For full-screen apps and pages that must not
