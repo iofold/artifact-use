@@ -1883,11 +1883,24 @@
   var agentShareUrl = "";
   function setAgentOpen(on) {
     $("[data-agent-panel]").classList.toggle("is-open", !!on);
+    // Under the bar the card shrinks to the hand-off alone.
+    if (colEl) colEl.classList.toggle("is-agent", !!on);
+    fitAgentPrompt();
+  }
+  function fitAgentPrompt() {
+    var area = $("[data-agent-prompt]");
+    if (MODE === "host" && colEl && !mobileSheet()) autoSizeTextarea(area);
+    else if (area) area.style.height = "";
   }
   async function openAgent() {
     setAgentOpen(true);
     var area = $("[data-agent-prompt]");
-    area.value = "Generating a secure agent prompt…";
+    // The box is as tall as what it says, each time what it says changes.
+    function say(text) {
+      area.value = text;
+      fitAgentPrompt();
+    }
+    say("Generating a secure agent prompt…");
     agentShareUrl = "";
     try {
       var r = await fetch("/_au/agent-token", {
@@ -1896,17 +1909,18 @@
         body: JSON.stringify({ artifact_key: artifactKey }),
       });
       if (!r.ok) {
-        area.value =
+        say(
           r.status === 403
             ? "Verify your email first, then try again."
-            : "Could not create an agent token — open this artifact through the access prompt first.";
+            : "Could not create an agent token — open this artifact through the access prompt first.",
+        );
         return;
       }
       var j = await r.json();
-      area.value = j.prompt || "";
+      say(j.prompt || "");
       agentShareUrl = j.share_url || "";
     } catch (e) {
-      area.value = "Could not create an agent token.";
+      say("Could not create an agent token.");
     }
   }
   // The dock spells "Hand to your agent" out until it has been opened once
@@ -2045,7 +2059,86 @@
   // aside: it slides off to a strip on the edge, and comes back when the
   // strip or the bar's Comments button is pressed.
   var colBack = null;
+  var colSize = null;
   var colSide = "right";
+  // The reader's own height for the panel, when they have set one; otherwise
+  // it is as tall as its contents, up to the default in the stylesheet.
+  function setColHeight(h) {
+    if (!colEl) return;
+    var px = Math.round(Number(h));
+    if (!isFinite(px) || px <= 0) {
+      colEl.classList.remove("is-sized");
+      colEl.style.removeProperty("--au-col-h");
+      return;
+    }
+    var room = colEl.parentNode.getBoundingClientRect().height - 16;
+    px = Math.max(220, Math.min(room > 220 ? room : 220, px));
+    colEl.style.setProperty("--au-col-h", px + "px");
+    colEl.classList.add("is-sized");
+  }
+  function keepColHeight() {
+    try {
+      if (colEl.classList.contains("is-sized"))
+        localStorage.setItem(
+          "au_col_h",
+          String(parseInt(colEl.style.getPropertyValue("--au-col-h"), 10)),
+        );
+      else localStorage.removeItem("au_col_h");
+    } catch (e) {}
+  }
+  function mountColSize() {
+    colSize = el("div", "au-col-size");
+    colSize.tabIndex = 0;
+    colSize.setAttribute("role", "separator");
+    colSize.setAttribute("aria-orientation", "horizontal");
+    colSize.setAttribute("aria-label", "Resize the comments panel");
+    colSize.title = "Drag to resize. Double-click to reset.";
+    colSize.addEventListener("pointerdown", function (e) {
+      if (!floating()) return;
+      var top = colEl.getBoundingClientRect().top;
+      var grab = colEl.getBoundingClientRect().bottom - e.clientY;
+      function onMove(ev) {
+        colEl.style.transition = "none";
+        setColHeight(ev.clientY + grab - top);
+      }
+      function onUp() {
+        document.documentElement.classList.remove("au-dragging");
+        colSize.removeEventListener("pointermove", onMove);
+        colSize.removeEventListener("pointerup", onUp);
+        colSize.removeEventListener("pointercancel", onUp);
+        try {
+          colSize.releasePointerCapture(e.pointerId);
+        } catch (ex) {}
+        colEl.style.transition = "";
+        keepColHeight();
+      }
+      e.preventDefault();
+      document.documentElement.classList.add("au-dragging");
+      try {
+        colSize.setPointerCapture(e.pointerId);
+      } catch (ex) {}
+      colSize.addEventListener("pointermove", onMove);
+      colSize.addEventListener("pointerup", onUp);
+      colSize.addEventListener("pointercancel", onUp);
+    });
+    colSize.addEventListener("dblclick", function () {
+      setColHeight(0);
+      keepColHeight();
+    });
+    colSize.addEventListener("keydown", function (e) {
+      if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+      e.preventDefault();
+      setColHeight(
+        colEl.getBoundingClientRect().height +
+          (e.key === "ArrowDown" ? 40 : -40),
+      );
+      keepColHeight();
+    });
+    colEl.appendChild(colSize);
+    try {
+      setColHeight(parseInt(localStorage.getItem("au_col_h") || "", 10));
+    } catch (e) {}
+  }
   var asideForPick = false;
   function floating() {
     return MODE === "host" && !!colEl && !mobileSheet();
@@ -3248,6 +3341,7 @@
     } catch (e) {}
     colEl.classList.toggle("at-left", colSide === "left");
     colEl.appendChild(panel);
+    mountColSize();
     root.appendChild(banner);
     root.appendChild(menu);
     [banner, menu].forEach(popover);
@@ -3678,9 +3772,21 @@
       '.au-bar .au-cbtn-more[aria-expanded="true"]{background:#dfe8e5}',
       // The comments panel floats over the right of the page; the page keeps
       // its width. `right` is set in placeCol to clear the page's scrollbar.
-      ".au-col{display:none;position:absolute;top:8px;right:8px;bottom:8px;z-index:5;width:min(420px,calc(100% - 16px));min-width:0;background:#fff;border:1px solid #c2cfcb;border-radius:12px;box-shadow:0 14px 40px rgba(8,30,32,.22),0 2px 6px rgba(8,30,32,.08);overflow:hidden;transition:transform .2s ease}",
+      // It is as tall as what is in it, up to a default the reader can change
+      // by dragging the bottom edge (.is-sized, --au-col-h).
+      ".au-col{display:none;position:absolute;top:8px;right:8px;z-index:5;flex-direction:column;width:min(420px,calc(100% - 16px));max-height:min(560px,calc(100% - 16px));min-width:0;background:#fff;border:1px solid #c2cfcb;border-radius:12px;box-shadow:0 14px 40px rgba(8,30,32,.22),0 2px 6px rgba(8,30,32,.08);overflow:hidden;transition:transform .2s ease}",
       ".au-col.is-open{display:flex}",
-      ".au-col .au-panel{position:relative;inset:auto;display:flex;width:100%;height:100%;max-height:none;border:0;border-radius:0;box-shadow:none;z-index:auto}",
+      ".au-col.is-sized{height:var(--au-col-h);max-height:calc(100% - 16px)}",
+      ".au-col .au-panel{position:relative;inset:auto;display:flex;flex:1 1 auto;width:100%;height:auto;min-height:0;max-height:none;border:0;border-radius:0;box-shadow:none;z-index:auto}",
+      ".au-col .au-list{min-height:0}",
+      // The bottom edge is the handle.
+      ".au-col .au-col-size{flex:0 0 11px;display:flex;align-items:center;justify-content:center;border-top:1px solid #eef2f1;background:#fafcfb;cursor:ns-resize;touch-action:none}",
+      '.au-col .au-col-size:before{content:"";width:36px;height:3px;border-radius:2px;background:#c2cfcb}',
+      ".au-col .au-col-size:hover:before,.au-col .au-col-size:focus-visible:before{background:#5f7a74}",
+      ".au-col .au-col-size:focus-visible{outline:2px solid #0c585b;outline-offset:-2px}",
+      ".au-col.is-aside .au-col-size{visibility:hidden}",
+      // The hand-off is a few lines: the card shows only that, at its own height.
+      "@media (min-width:641px){.au-col.is-agent{height:auto}.au-col.is-agent .au-toolbar,.au-col.is-agent .au-presence,.au-col.is-agent .au-privacy,.au-col.is-agent .au-versions,.au-col.is-agent .au-loadbar,.au-col.is-agent .au-list,.au-col.is-agent .au-new,.au-col.is-agent .au-composer,.au-col.is-agent .au-abusebox,.au-col.is-agent .au-foot,.au-col.is-agent .au-col-size{display:none!important}.au-col.is-agent .au-agent{position:static;flex:0 1 auto;min-height:0}.au-col .au-agent-prompt{flex:0 0 auto;min-height:0;max-height:min(320px,40dvh)}}",
       // Stepped aside: a strip on the edge that brings it back.
       ".au-col.is-aside{transform:translateX(calc(100% - 36px));border-color:#12383b}",
       ".au-col .au-col-back{display:none;position:absolute;inset:0;z-index:2;align-items:center;justify-content:flex-start;width:100%;padding:0;border:0;background:#12383b;color:#fff;cursor:pointer}",
@@ -3906,7 +4012,7 @@
         // The bar keeps the title, Comments and the menu; the rest moves in.
         ".au-bar{gap:8px;padding:0 8px 0 10px}.au-bar .au-controls{gap:8px}.au-bar .au-cbtn{height:36px}.au-bar .au-cbtn-comments{min-width:44px;justify-content:center}.au-bar .au-cbtn.is-icon{width:44px}.au-bar .au-cbtn-comments .au-cbtn-label,.au-bar .au-cbtn-share,.au-bar .au-cbtn-agent{display:none}.au-menu-item{min-height:44px}.au-menu-item.is-narrow{display:flex}" +
         // The comments column becomes a sheet over the page.
-        ".au-col.is-open{position:fixed;left:0;right:0!important;top:auto;bottom:0;z-index:20;width:auto;height:82dvh;border:0;border-radius:16px 16px 0 0;box-shadow:0 -12px 40px rgba(8,30,32,.25);overflow:hidden;transform:none}.au-col .au-panel{height:100%;max-height:none}.au-col .au-col-back{display:none!important}}",
+        ".au-col.is-open{position:fixed;left:0;right:0!important;top:auto;bottom:0;z-index:20;width:auto;height:82dvh;max-height:none;border:0;border-radius:16px 16px 0 0;box-shadow:0 -12px 40px rgba(8,30,32,.25);overflow:hidden;transform:none}.au-col .au-panel{height:100%;max-height:none}.au-col .au-col-back,.au-col .au-col-size{display:none!important}}",
       // The bar sheds detail before it sheds controls.
       "@media (max-width:1040px){.au-bar-chip{display:none}}",
       "@media (max-width:860px){.au-bar-meta{display:none}.au-bar .au-cbtn-agent .au-cbtn-label{display:none}.au-bar .au-cbtn-agent{width:30px;padding:0;justify-content:center}}",
