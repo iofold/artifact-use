@@ -131,7 +131,7 @@ be present in the environment that launches Codex, not merely exported by a
 child shell inside an already-running Codex session:
 
 ```bash
-export ARTIFACT_USE_TOKEN='au_creator_...'
+export ARTIFACT_USE_TOKEN='au_...'
 codex mcp remove artifact-use
 codex mcp add artifact-use --url https://artifacts.iofold.com/mcp --bearer-token-env-var ARTIFACT_USE_TOKEN
 codex
@@ -174,7 +174,7 @@ The endpoint requires auth from the first request, answers `GET /mcp` with
 
 ```bash
 export ARTIFACT_USE_API_BASE=https://artifacts.iofold.com
-export ARTIFACT_USE_TOKEN='au_creator_...'
+export ARTIFACT_USE_TOKEN='au_...'
 ```
 
 A stdio MCP entry for clients that launch local servers:
@@ -185,7 +185,7 @@ A stdio MCP entry for clients that launch local servers:
     "artifact-use": {
       "command": "npx",
       "args": ["-y", "artifact-use-mcp"],
-      "env": { "ARTIFACT_USE_TOKEN": "au_creator_..." }
+      "env": { "ARTIFACT_USE_TOKEN": "au_..." }
     }
   }
 }
@@ -197,6 +197,9 @@ Token lifecycle:
   ("Connect an agent"). The page shows a setup prompt that carries the token
   once and points the agent at `/llms.txt`; the token can be pasted into a
   config or exported as `ARTIFACT_USE_TOKEN`.
+- A creator token is `au_` followed by 32 letters and digits (35 characters).
+  Tokens minted before December 2026 are longer (`au_creator_...`, about 520
+  characters) and keep working until they expire; treat both the same way.
 - Tokens expire 90 days after minting by default. An expired token gets `401`
   with `error.code` `token_expired` and `error.renew_url` (a revoked one gets
   `token_revoked` with the same `renew_url`); over MCP the tool result has
@@ -721,7 +724,7 @@ repository routes sharing requests through Artifact Use:
 
 Reading a gated artifact as an agent (no browser needed):
 
-- The publishing workspace's own token (`au_creator_...` or MCP OAuth) reads
+- The publishing workspace's own token (`au_...` or MCP OAuth) reads
   a gated artifact directly — `GET`/`HEAD` of pages, assets and the
   descriptor — with no viewer session and no view recorded. Fetch the URL you
   just published with the token you already hold.
@@ -747,7 +750,10 @@ Reading a gated artifact as an agent (no browser needed):
   a repeat start for the same address within 30 seconds sends no new email
   and answers `resent: false` with `retry_after`), or
   are delegated by the human via "Hand to your agent" in the comments widget
-  (`POST /_au/agent-token`). The `401` JSON spells out the exact path.
+  (`POST /_au/agent-token`): a three-line prompt with an `auv_...` token good
+  for this artifact for at most a day, and a pointer to its `_au/index.json`,
+  which lists the files and the comment calls. The `401` JSON spells out the
+  exact path.
 - Comments with the same bearer:
   `GET /_au/comments?artifact_key={key}&status=open|resolved|all&since=<unix>&wait=<1..25>`
   lists threads (`wait` holds the request until a newer comment exists; pass

@@ -33,23 +33,21 @@ function render(template: string, env: Env): string {
     .join(artifactPathPrefix(env));
 }
 
-// Short, harness-neutral handoff: the creator token appears once and all
-// client-specific setup stays behind the stable /llms.txt pointer.
+// Three lines to paste into an agent: where to read, what the token is for,
+// the token. Everything else (which path fits which harness, what to do when
+// the token expires, where not to put it) is in /llms.txt, which line one
+// sends the agent to.
 export function agentSetupPrompt(
   env: Env,
   token: string,
   expiresAt: number,
 ): string {
   const base = siteBaseUrl(env);
-  const expires = new Date(expiresAt * 1000).toISOString();
+  const expires = new Date(expiresAt * 1000).toISOString().slice(0, 10);
   return [
-    `Connect this agent to Artifact Use at ${base}.`,
-    `Creator token (publish + manage, expires ${expires}):`,
+    `Connect this agent to Artifact Use: read ${base}/llms.txt, identify the current harness and follow exactly one matching setup path.`,
+    `Creator token (publish and manage, expires ${expires}), for the paths that need a bearer token:`,
     token,
-    `Read ${base}/llms.txt, identify the current harness, and follow exactly one matching setup path.`,
-    `Prefer hosted MCP; use this token only when that path requires bearer auth.`,
-    `If a call fails with token_expired, ask me for a fresh token from ${base}/admin/connect.`,
-    `Keep the token out of repositories, logs, and published artifacts.`,
   ].join("\n");
 }
 

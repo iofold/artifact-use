@@ -4,7 +4,7 @@
 
 ```text
 agent / CLI / MCP
-  -> WorkOS OAuth bearer token or au_creator_ creator token
+  -> WorkOS OAuth bearer token or au_ creator token
   -> Artifact Use REST API
   -> Cloudflare Worker
   -> D1 metadata + R2 static files
@@ -17,7 +17,7 @@ The Worker owns R2 writes through its binding.
 
 ## Ownership
 
-Creators authenticate with WorkOS, or with an `au_creator_` token minted from a WorkOS session at `/admin/connect`. For WorkOS tokens the Worker expects a JWT with an organization identifier and permissions or OAuth scopes.
+Creators authenticate with WorkOS, or with a creator token minted from a WorkOS session at `/admin/connect`. A creator token is `au_` and 32 random letters and digits; only its hash is stored, in the row that says whose it is, for which workspace and until when, so verifying it is one lookup. Tokens minted before migration 0025 are the older signed kind (`au_creator_<payload>.<signature>`, about 520 characters) and are accepted until they expire. For WorkOS tokens the Worker expects a JWT with an organization identifier and permissions or OAuth scopes.
 Read/write authorization is configurable, so a hosted deployment can start with WorkOS `openid` scopes and later tighten to dedicated `artifacts:*` scopes.
 Artifacts are owned by WorkOS organization IDs. `created_by` must be a WorkOS `user_...` id.
 

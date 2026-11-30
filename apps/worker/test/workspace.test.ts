@@ -288,6 +288,12 @@ function fakeDb(state: FakeState): unknown {
     return {
       bind: (...next: unknown[]) => statement(sql, next),
       async first(): Promise<unknown> {
+        if (/FROM creator_tokens WHERE token_hash = \?/.test(sql)) {
+          const row = [...state.tokens.values()].find(
+            (candidate) => candidate.token_hash === params[0],
+          );
+          return row ? { ...row, last_used_at: null } : null;
+        }
         if (/SELECT revoked_at, last_used_at FROM creator_tokens/.test(sql)) {
           const row = state.tokens.get(String(params[0]));
           return row
@@ -323,6 +329,8 @@ function fakeDb(state: FakeState): unknown {
             scope: params[5],
             created_at: params[6],
             expires_at: params[7],
+            token_hash: params[8],
+            email: params[9],
             revoked_at: null,
           });
           return { meta: { changes: 1 } };

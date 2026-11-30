@@ -24,7 +24,41 @@ import { migratePublisherDataToOrg } from "./db";
 
 let jwksCache: ReturnType<typeof createRemoteJWKSet> | null = null;
 let jwksUrlCache = "";
+// Creator tokens minted before migration 0025: au_creator_<payload>.<signature>,
+// about 520 characters, verified by signature. Still accepted until they expire.
 export const CREATOR_TOKEN_PREFIX = "au_creator_";
+// Creator tokens since: au_ and 32 random letters and digits (about 190 bits).
+// Only the hash is stored (creator_tokens.token_hash).
+const SHORT_CREATOR_TOKEN_RE = /^au_[0-9A-Za-z]{32}$/;
+// "Hand to your agent" tokens: auv_ and 32 random letters and digits
+// (delegated_tokens).
+const DELEGATED_TOKEN_RE = /^auv_[0-9A-Za-z]{32}$/;
+
+export function isCreatorToken(token: string): boolean {
+  return (
+    token.startsWith(CREATOR_TOKEN_PREFIX) || SHORT_CREATOR_TOKEN_RE.test(token)
+  );
+}
+
+const TOKEN_ALPHABET =
+  "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+
+// Letters and digits only, so a double-click selects the whole token. Bytes
+// of 248 and above are thrown away: 248 is the largest multiple of 62 a byte
+// can hold, and keeping the rest would favour the first eight characters.
+function randomTokenBody(length: number): string {
+  let out = "";
+  while (out.length < length) {
+    const bytes = new Uint8Array(length * 2);
+    crypto.getRandomValues(bytes);
+    for (const b of bytes) {
+      if (b >= 248) continue;
+      out += TOKEN_ALPHABET[b % 62];
+      if (out.length === length) break;
+    }
+  }
+  return out;
+}
 export const DEFAULT_TOKEN_DAYS = 90;
 export const ADMIN_CSRF_COOKIE = "__Host-au_admin_csrf";
 
@@ -88,7 +122,7 @@ export async function getCreator(
       opts,
     );
   }
-  if (token.startsWith(CREATOR_TOKEN_PREFIX)) {
+  if (isCreatorToken(token)) {
     const inspected = await inspectCreatorToken(token, env);
     if (!inspected.creator) throw new CreatorTokenError(inspected.reason);
     return applyWorkspace(request, env, inspected.creator, opts);
@@ -205,12 +239,23 @@ export function authRequired(
       headers: {
         "WWW-Authenticate": [
           `Bearer error="${bearerError}"`,
-          `error_description="${message.replaceAll('"', "'")}"`,
+          `error_description="${headerSafe(message)}"`,
           `resource_metadata="${env.SITE_BASE_URL}/.well-known/oauth-protected-resource"`,
         ].join(", "),
       },
     },
   );
+}
+
+// A header value is one line of printable ASCII. An error message that is not
+// (a database error quoting a multi-line statement) used to make building the
+// 401 throw, and the caller got a 500 instead.
+function headerSafe(message: string): string {
+  return message
+    .replace(/\s+/g, " ")
+    .replace(/[^\x20-\x7e]/g, "?")
+    .replaceAll('"', "'")
+    .slice(0, 300);
 }
 
 export function oauthResource(env: Env): string {
@@ -450,9 +495,9 @@ export const CREATOR_TOKEN_PERMISSIONS = [
   "artifacts:view_stats",
 ];
 
-// Mint a creator bearer token and record it in the registry so it can be
-// listed and revoked. Verification stays signature-based; the registry row is
-// the revocation switch.
+// Mint a creator bearer token: a short random string whose hash is the key of
+// its registry row. The row is what the token means (who, which workspace,
+// until when) and where it is revoked.
 export async function mintCreatorToken(
   env: Env,
   input: {
@@ -475,24 +520,10 @@ export async function mintCreatorToken(
   const now = nowSec();
   const expiresAt = now + days * 86400;
   const id = randomId("crt");
-  const token = await signCreatorToken(
-    {
-      typ: "creator",
-      jti: id,
-      sub: input.sub,
-      org_id: input.orgId,
-      scope,
-      email: input.email,
-      name: input.label || "Agent token",
-      permissions: CREATOR_TOKEN_PERMISSIONS,
-      iat: now,
-      exp: expiresAt,
-    },
-    env,
-  );
+  const token = `au_${randomTokenBody(32)}`;
   await env.DB.prepare(
-    `INSERT INTO creator_tokens (id, org_id, user_id, label, source, scope, created_at, expires_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO creator_tokens (id, org_id, user_id, label, source, scope, created_at, expires_at, token_hash, email)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
     .bind(
       id,
@@ -503,6 +534,8 @@ export async function mintCreatorToken(
       scope,
       now,
       expiresAt,
+      await sha256Hex(token),
+      input.email,
     )
     .run();
   return { token, id, expiresAt };
@@ -547,6 +580,8 @@ export async function inspectCreatorToken(
   | { creator: null; reason: CreatorTokenFailure }
 > {
   const invalid = { creator: null, reason: "invalid" as const };
+  if (SHORT_CREATOR_TOKEN_RE.test(raw))
+    return inspectShortCreatorToken(raw, env);
   if (!raw.startsWith(CREATOR_TOKEN_PREFIX)) return invalid;
   const decoded = await verifyPayload<CreatorToken>(
     raw.slice(CREATOR_TOKEN_PREFIX.length),
@@ -567,23 +602,76 @@ export async function inspectCreatorToken(
       .bind(decoded.jti)
       .first<{ revoked_at: number | null; last_used_at: number | null }>();
     if (row?.revoked_at) return { creator: null, reason: "revoked" };
-    if (
-      row &&
-      (!row.last_used_at ||
-        now - Number(row.last_used_at) > LAST_USED_WRITE_INTERVAL_SEC)
-    ) {
-      try {
-        await env.DB.prepare(
-          "UPDATE creator_tokens SET last_used_at = ? WHERE id = ?",
-        )
-          .bind(now, decoded.jti)
-          .run();
-      } catch {
-        // Usage bookkeeping must never fail authentication.
-      }
-    }
+    if (row) await touchCreatorToken(env, decoded.jti, row.last_used_at, now);
   }
   return { creator: creatorFromToken(decoded) };
+}
+
+// A short token is only as good as its row: no row, no token.
+async function inspectShortCreatorToken(
+  raw: string,
+  env: Env,
+): Promise<
+  | { creator: Creator; reason?: undefined }
+  | { creator: null; reason: CreatorTokenFailure }
+> {
+  const row = await env.DB.prepare(
+    `SELECT id, org_id, user_id, label, scope, email, created_at, expires_at, revoked_at, last_used_at
+     FROM creator_tokens WHERE token_hash = ?`,
+  )
+    .bind(await sha256Hex(raw))
+    .first<{
+      id: string;
+      org_id: string;
+      user_id: string;
+      label: string | null;
+      scope: string | null;
+      email: string | null;
+      created_at: number;
+      expires_at: number;
+      revoked_at: number | null;
+      last_used_at: number | null;
+    }>();
+  if (!row || !row.user_id || !row.org_id)
+    return { creator: null, reason: "invalid" };
+  if (row.revoked_at) return { creator: null, reason: "revoked" };
+  const now = nowSec();
+  if (!row.expires_at || Number(row.expires_at) < now)
+    return { creator: null, reason: "expired" };
+  await touchCreatorToken(env, row.id, row.last_used_at, now);
+  return {
+    creator: creatorFromToken({
+      typ: "creator",
+      jti: row.id,
+      sub: row.user_id,
+      org_id: row.org_id,
+      scope: row.scope === "user" ? "user" : "org",
+      email: row.email,
+      name: row.label || "Agent token",
+      permissions: CREATOR_TOKEN_PERMISSIONS,
+      iat: Number(row.created_at),
+      exp: Number(row.expires_at),
+    }),
+  };
+}
+
+async function touchCreatorToken(
+  env: Env,
+  id: string,
+  lastUsedAt: number | null,
+  now: number,
+): Promise<void> {
+  if (lastUsedAt && now - Number(lastUsedAt) <= LAST_USED_WRITE_INTERVAL_SEC)
+    return;
+  try {
+    await env.DB.prepare(
+      "UPDATE creator_tokens SET last_used_at = ? WHERE id = ?",
+    )
+      .bind(now, id)
+      .run();
+  } catch {
+    // Usage bookkeeping must never fail authentication.
+  }
 }
 
 function creatorFromToken(decoded: CreatorToken): Creator {
@@ -606,10 +694,56 @@ function creatorFromToken(decoded: CreatorToken): Creator {
   };
 }
 
+// "Hand to your agent": a short token that stands for a delegated viewer
+// session. The session lives in the row, so the token in a pasted prompt is
+// 36 characters instead of a signed copy of the session.
+export async function mintDelegatedToken(
+  env: Env,
+  session: ViewerSession,
+): Promise<string> {
+  const token = `auv_${randomTokenBody(32)}`;
+  await env.DB.prepare(
+    `INSERT INTO delegated_tokens (token_hash, artifact_id, session_json, created_at, expires_at)
+     VALUES (?, ?, ?, ?, ?)`,
+  )
+    .bind(
+      await sha256Hex(token),
+      session.artifact_id,
+      JSON.stringify(session),
+      nowSec(),
+      session.exp,
+    )
+    .run();
+  return token;
+}
+
+async function delegatedSession(
+  raw: string,
+  env: Env,
+): Promise<ViewerSession | null> {
+  const row = await env.DB.prepare(
+    "SELECT artifact_id, session_json, expires_at FROM delegated_tokens WHERE token_hash = ?",
+  )
+    .bind(await sha256Hex(raw))
+    .first<{ artifact_id: string; session_json: string; expires_at: number }>();
+  if (!row || Number(row.expires_at) < nowSec()) return null;
+  let session: ViewerSession;
+  try {
+    session = JSON.parse(row.session_json) as ViewerSession;
+  } catch {
+    return null;
+  }
+  // The row's own columns are the limits; the JSON cannot widen them.
+  if (session.artifact_id !== row.artifact_id) return null;
+  if (typeof session.email !== "string" || !session.agent) return null;
+  return { ...session, exp: Math.min(session.exp, Number(row.expires_at)) };
+}
+
 export async function verifyViewerSession(
   raw: string,
   env: Env,
 ): Promise<ViewerSession | null> {
+  if (DELEGATED_TOKEN_RE.test(raw)) return delegatedSession(raw, env);
   const decoded = await verifyPayload<ViewerSession & { typ?: unknown }>(
     raw,
     env,

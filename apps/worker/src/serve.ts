@@ -6,7 +6,7 @@ import type {
   PublishManifest,
   ViewerSession,
 } from "./types";
-import { getCreator, requirePermission, signViewerSession } from "./auth";
+import { getCreator, mintDelegatedToken, requirePermission } from "./auth";
 import { resolveWorkspaceOrg } from "./workspaces";
 import {
   artifactOrigin,
@@ -1393,7 +1393,7 @@ function artifactDescriptor(
         feedbackMode(artifact) === "private"
           ? "private: you see only the threads you started and the publisher's replies in them; other viewers never see yours. The publishing workspace sees every thread."
           : "shared: every viewer sees every thread",
-      auth: "same bearer as reads; the publishing workspace's own token (au_creator_.../MCP OAuth) also works",
+      auth: "same bearer as reads; the publishing workspace's own token (creator token or MCP OAuth) also works",
       list: `GET ${site}/_au/comments?artifact_key=${artifact.url_key}&status=open|resolved|all&since=<unix>&page_path=<path>&wait=<1..25> -> threaded comments (parent_comment_id links replies to roots); wait long-polls for a comment newer than since and returns next_since to carry`,
       post: {
         method: "POST",
@@ -1443,18 +1443,11 @@ export async function handleAgentToken(
       token_type: null,
       expires_at: null,
       share_url: base,
+      // The descriptor carries the file list and the comment calls, so the
+      // prompt only has to say where to start.
       prompt: [
-        `This published artifact is public — your agent can read it directly over HTTP (no browser, no auth).`,
-        ``,
-        `Artifact: "${artifact.title}" — ${base}`,
-        ``,
-        `1. GET  ${base}_au/index.json   -> title, pages, files, entrypoint, content-types`,
-        `2. GET  ${base}<file>           -> any page/asset (HTML is fine to read directly)`,
-        `3. GET  ${site}/_au/comments?artifact_key=${artifact.url_key}&status=open   -> read the comment threads`,
-        `4. POST ${site}/_au/comments  {artifact_key:"${artifact.url_key}", body, parent_id?, target?}   -> comment or reply; returns the comment id (you'll be asked for an email once)`,
-        `5. PATCH ${site}/_au/comments  {artifact_key:"${artifact.url_key}", id, resolved:true}   -> resolve a thread once addressed`,
-        ``,
-        `Publish your own at ${site}/mcp (sign in once).`,
+        `"${artifact.title}" is a public artifact: your agent can read it over plain HTTP, no sign-in and no browser.`,
+        `Start at ${base}_au/index.json: it lists the pages and files and how to read and leave comments.`,
       ].join("\n"),
     });
   }
@@ -1474,42 +1467,30 @@ export async function handleAgentToken(
       "delegated sessions cannot mint further tokens",
     );
   const exp = Math.min(session.exp, nowSec() + 24 * 60 * 60);
-  const token = await signViewerSession(
-    {
-      artifact_id: artifact.id,
-      version_id: artifact.current_version_id,
-      email: session.email,
-      verified: session.verified,
-      view_id: session.view_id,
-      exp,
-      ...(session.link_id ? { link_id: session.link_id } : {}),
-      ...(session.workspace_user_id
-        ? { workspace_user_id: session.workspace_user_id }
-        : {}),
-      // Comments written with this token render as "via agent · delegated".
-      agent: "delegated",
-    },
-    env,
-  );
+  const token = await mintDelegatedToken(env, {
+    artifact_id: artifact.id,
+    version_id: artifact.current_version_id,
+    email: session.email,
+    verified: session.verified,
+    view_id: session.view_id,
+    exp,
+    ...(session.link_id ? { link_id: session.link_id } : {}),
+    ...(session.workspace_user_id
+      ? { workspace_user_id: session.workspace_user_id }
+      : {}),
+    // Comments written with this token render as "via agent · delegated".
+    agent: "delegated",
+  });
+  const until = new Date(exp * 1000)
+    .toISOString()
+    .slice(0, 16)
+    .replace("T", " ");
+  // Three lines: what this is, where to start, how to authenticate. The calls
+  // themselves are in the descriptor, which the token can read.
   const prompt = [
-    `You have temporary access to a published artifact. Explore it via its API (no browser needed), read the comment threads, leave any issues as comments, and resolve threads you have addressed.`,
-    ``,
-    `Artifact: "${artifact.title}" — ${base}`,
-    `Auth header for every call:  Authorization: Bearer ${token}   (read+comment, this artifact only, expires ${new Date(exp * 1000).toISOString()})`,
-    ``,
-    `1. GET  ${base}_au/index.json   -> title, pages, files, entrypoint, content-types`,
-    `2. GET  ${base}<file>           -> any page/asset (HTML is fine to read directly)`,
-    `3. GET  ${site}/_au/comments?artifact_key=${artifact.url_key}&status=open   -> read the comment threads`,
-    `4. POST ${site}/_au/comments  {artifact_key:"${artifact.url_key}", body, parent_id?, target?}   -> comment or reply; returns the comment id`,
-    `5. PATCH ${site}/_au/comments  {artifact_key:"${artifact.url_key}", id, resolved:true}   -> resolve a thread once addressed`,
-    ...(feedbackMode(artifact) === "private"
-      ? [
-          ``,
-          `Feedback on this artifact is private: you see only the threads you (and the person who handed you this) started, plus the publisher's replies. Other viewers never see them.`,
-        ]
-      : []),
-    ``,
-    `Recurring/richer access -> connect the MCP at ${site}/mcp, or publish your own there (sign in once).`,
+    `You have temporary access to "${artifact.title}": read and comment, this artifact only, until ${until} UTC.`,
+    `Start at ${base}_au/index.json (plain HTTP, no browser): it lists the pages and files and how to read, leave and resolve comments.`,
+    `Send this header on every call: Authorization: Bearer ${token}`,
   ].join("\n");
   return json({
     token,

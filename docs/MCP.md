@@ -129,7 +129,7 @@ hosted MCP support or for shell workflows that walk local folders. They use:
 
 ```bash
 export ARTIFACT_USE_API_BASE=https://artifacts.iofold.com
-export ARTIFACT_USE_TOKEN='au_creator_...'
+export ARTIFACT_USE_TOKEN='au_...'
 ```
 
 The portable skill lives under `skills/artifact-use`; the Codex plugin mirror

@@ -72,6 +72,19 @@ export async function expireStaleConnectRequests(
   return Number(result.meta?.changes || 0);
 }
 
+// "Hand to your agent" tokens live a day at most; their rows have no use after.
+export async function deleteExpiredDelegatedTokens(
+  env: Env,
+  now = nowSec(),
+): Promise<number> {
+  const result = await env.DB.prepare(
+    "DELETE FROM delegated_tokens WHERE expires_at < ?",
+  )
+    .bind(now)
+    .run();
+  return Number(result.meta?.changes || 0);
+}
+
 // Warn each token's owner once, a week before expiry. Expiry used to be
 // silent: the agent just started getting 401s one morning.
 export async function notifyExpiringTokens(
