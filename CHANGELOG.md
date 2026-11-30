@@ -4,6 +4,12 @@ Notable changes to Artifact Use are documented here.
 
 ## Unreleased
 
+- Deploy guide: the AuthKit settings are listed by name, and the Sign-up URL
+  is to be left empty. The guide used to list `/signup` among the URLs to
+  configure; set as the application's Sign-up URL, it makes AuthKit's sign-up
+  page and the Worker's `/signup` redirect to each other, so every "Sign up"
+  button ends on the "Sign-in kept bouncing" page. If your deployment has it
+  set, clear it.
 - A bar above the page replaces the floating buttons. Opening an artifact in
   a browser now shows a slim bar (title, when it was published, **Comments**
   with the open count, **Hand to your agent**, a menu; members also see the

@@ -95,15 +95,22 @@ OTP rate limits still apply when delivery fails.
 
 ## WorkOS/AuthKit
 
-Configure redirect URLs for your deployment:
+Set the AuthKit application's URLs for your deployment:
 
-```text
-https://artifacts.example.com/login
-https://artifacts.example.com/signup
-https://artifacts.example.com/invite?invitation_token=<token>
-https://artifacts.example.com/callback
-https://artifacts.example.com/admin
-```
+| Setting                                   | Value                                    |
+| ----------------------------------------- | ---------------------------------------- |
+| Redirect URI                              | `https://artifacts.example.com/callback` |
+| Initiate login URI (`initiateLoginUri`)   | `https://artifacts.example.com/login`    |
+| User invitation URL (`userInvitationUrl`) | `https://artifacts.example.com/invite`   |
+| App homepage URL (`appHomepageUrl`)       | `https://artifacts.example.com`          |
+| Logout URI                                | `https://artifacts.example.com`          |
+| Sign-up URL (`signUpUrl`)                 | leave empty                              |
+
+Leave the Sign-up URL empty. The Worker's `/signup` sends visitors to
+AuthKit's sign-up page; with a Sign-up URL set, AuthKit sends them straight
+back, and every "Sign up" button ends on the "Sign-in kept bouncing" page.
+Point the logout URI at the homepage: at `/login`, signing out re-enters
+sign-in at once and can loop.
 
 Optional: "Continue with Google" on artifact gates. Viewers sign in with
 Google instead of waiting for an email code, and stay signed in across
