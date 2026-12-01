@@ -700,3 +700,79 @@ test("comments float over the page instead of narrowing it", async () => {
   const shell = await readFile("apps/worker/src/shell.ts", "utf8");
   assert.match(shell, /#au-stage\{[^}]*position:relative/);
 });
+
+test("a reader can hide the bar, and gets a way to bring it back", async () => {
+  const f = shared();
+  const a = f.artifact("art_hide", "org_other", "public");
+  const open = async (cookie?: string) => {
+    const res = await f.request(`/go/${a.url_key}/`, {
+      headers: { ...tab, ...(cookie ? { Cookie: cookie } : {}) },
+    });
+    return {
+      shell: res.headers.get("X-Artifact-Shell"),
+      html: await res.text(),
+    };
+  };
+
+  // By default the tab gets the shell.
+  const withBar = await open();
+  assert.equal(withBar.shell, a.current_version_id);
+  assert.equal(config(withBar.html).barHidden, undefined);
+
+  // The reader's choice: the page alone, told that a bar is being hidden, so
+  // its dock can offer "Show the bar".
+  const hidden = await open("au_bare=reader");
+  assert.equal(hidden.shell, null);
+  assert.match(hidden.html, /PRIVATE_ARTIFACT_BYTES/);
+  assert.equal(config(hidden.html).barHidden, true);
+
+  // A page that refused frames is not offered a bar it cannot have.
+  assert.equal(config((await open("au_bare=1")).html).barHidden, undefined);
+
+  // An artifact set to the dock has no bar to hide or show.
+  const d = f.artifact("art_docked", "org_other", "public");
+  f.raw
+    .prepare("UPDATE artifacts SET controls_mode = 'dock' WHERE id = ?")
+    .run(d.id);
+  const docked = await f.request(`/go/${d.url_key}/`, {
+    headers: { ...tab, Cookie: "au_bare=reader" },
+  });
+  assert.equal(config(await docked.text()).barHidden, undefined);
+
+  const source = await readFile("apps/worker/src/widget/feedback.js", "utf8");
+  // The cookie is the reader's, for this artifact's path, for a year; showing
+  // the bar again removes it.
+  assert.match(
+    source,
+    /"au_bare=" \+\s+\(hide \? "reader" : ""\) \+\s+"; Path=" \+\s+basePath/,
+  );
+  assert.match(source, /\(hide \? 31536000 : 0\)/);
+  assert.match(source, /menuItem\("Hide the bar"/);
+  assert.match(
+    source,
+    /if \(MODE !== "host" && barHidden\)\s+menu\.appendChild\(\s+menuItem\("Show the bar"/,
+  );
+});
+
+test("readers are told they can publish their own; the publishers are not", async () => {
+  const f = shared();
+  const a = f.artifact("art_cta", "org_other", "public");
+  const res = await f.request(`/go/${a.url_key}/`, { headers: tab });
+  // The link goes to the site's front page, wherever the artifact is served.
+  assert.equal(config(await res.text()).siteUrl, "https://audit.example");
+
+  const source = await readFile("apps/worker/src/widget/feedback.js", "utf8");
+  assert.match(
+    source,
+    /data-own target="_blank" rel="noopener noreferrer" hidden>Publish your own artifact</,
+  );
+  // Shown only with a site address and only to someone who is not a member
+  // (members are the ones given a Share link).
+  assert.match(
+    source,
+    /if \(siteUrl && !shareUrl\) \{\s+ownLink\.href = siteUrl;\s+ownLink\.hidden = false;/,
+  );
+  assert.match(source, /menuLink\("Publish your own artifact", siteUrl\)/);
+  // Only an https address is ever made into a link.
+  assert.match(source, /var siteUrl = \/\^https:/);
+});

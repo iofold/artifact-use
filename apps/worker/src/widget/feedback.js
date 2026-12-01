@@ -93,6 +93,13 @@
   // Present only for a signed-in member of the artifact's workspace.
   var shareUrl = String(CFG.shareUrl || "");
   var adminUrl = String(CFG.adminUrl || "");
+  // The site's front page, for "Publish your own artifact". Only an https
+  // address is ever turned into a link.
+  var siteUrl = /^https:\/\/[^\s"'<>]+$/.test(String(CFG.siteUrl || ""))
+    ? String(CFG.siteUrl).replace(/\/+$/, "") + "/"
+    : "";
+  // The reader chose "Hide the bar" on an artifact that has one.
+  var barHidden = CFG.barHidden === true;
   // The artifact's own path prefix (/go/<key>/); links that leave it leave
   // the frame too.
   var basePath = String(CFG.basePath || "");
@@ -329,7 +336,8 @@
     '<div class="au-composer-actions"><button class="au-send" data-abuse-copyaddr>Copy address</button>' +
     '<button class="au-link" data-abuse-close>Close</button></div>' +
     "</div>" +
-    '<div class="au-foot"><a class="au-report" data-report-abuse>Report abuse</a></div>' +
+    '<div class="au-foot"><a class="au-own" data-own target="_blank" rel="noopener noreferrer" hidden>Publish your own artifact</a>' +
+    '<a class="au-report" data-report-abuse>Report abuse</a></div>' +
     '<div class="au-agent" data-agent-panel>' +
     '<div class="au-agent-head"><strong>Hand to your agent</strong>' +
     '<button class="au-link" data-agent-close>Back to comments</button></div>' +
@@ -349,6 +357,13 @@
   // "does nothing"). The footer link therefore opens an in-panel block with
   // the address in copyable text; the mailto stays as a secondary path.
   var reportAbuse = $("[data-report-abuse]");
+  // Readers see where this came from and that they can do the same. The
+  // people who published it do not need telling.
+  var ownLink = $("[data-own]");
+  if (siteUrl && !shareUrl) {
+    ownLink.href = siteUrl;
+    ownLink.hidden = false;
+  }
   if (abuseUrl.indexOf("mailto:") === 0) {
     var abuseAddr = abuseUrl.slice(7).split("?")[0];
     var abuseMail = $("[data-abuse-mail]");
@@ -2972,6 +2987,22 @@
   }
 
   // ---- the menu behind "More" ----
+  // The reader's own bar switch. "Hide the bar" asks the server to stop
+  // framing this artifact for this browser (the cookie the shell also sets
+  // for a page that refuses frames, with the reader's value and a long life).
+  // The page then stands alone with the dock, whose menu has "Show the bar".
+  function setBarHidden(hide) {
+    if (!basePath) return;
+    document.cookie =
+      "au_bare=" +
+      (hide ? "reader" : "") +
+      "; Path=" +
+      basePath +
+      "; Max-Age=" +
+      (hide ? 31536000 : 0) +
+      "; Secure; SameSite=Lax";
+    location.reload();
+  }
   function menuItem(label, fn, cls) {
     var b = el("button", "au-menu-item" + (cls ? " " + cls : ""), label);
     b.type = "button";
@@ -3011,6 +3042,11 @@
         }),
       );
       menu.appendChild(menuItem("Print", printPage));
+      menu.appendChild(
+        menuItem("Hide the bar", function () {
+          setBarHidden(true);
+        }),
+      );
     } else {
       menu.appendChild(
         menuItem("Move to the next corner", function () {
@@ -3030,6 +3066,17 @@
           },
         ),
       );
+    }
+    if (MODE !== "host" && barHidden)
+      menu.appendChild(
+        menuItem("Show the bar", function () {
+          setBarHidden(false);
+        }),
+      );
+    if (siteUrl && !shareUrl) {
+      var own = menuLink("Publish your own artifact", siteUrl);
+      own.onclick = closeMenu;
+      menu.appendChild(own);
     }
     if (adminUrl) {
       var admin = menuLink("Open in admin", adminUrl);
@@ -3786,7 +3833,7 @@
       ".au-col .au-col-size:focus-visible{outline:2px solid #0c585b;outline-offset:-2px}",
       ".au-col.is-aside .au-col-size{visibility:hidden}",
       // The hand-off is a few lines: the card shows only that, at its own height.
-      "@media (min-width:641px){.au-col.is-agent{height:auto}.au-col.is-agent .au-toolbar,.au-col.is-agent .au-presence,.au-col.is-agent .au-privacy,.au-col.is-agent .au-versions,.au-col.is-agent .au-loadbar,.au-col.is-agent .au-list,.au-col.is-agent .au-new,.au-col.is-agent .au-composer,.au-col.is-agent .au-abusebox,.au-col.is-agent .au-foot,.au-col.is-agent .au-col-size{display:none!important}.au-col.is-agent .au-agent{position:static;flex:0 1 auto;min-height:0}.au-col .au-agent-prompt{flex:0 0 auto;min-height:0;max-height:min(320px,40dvh)}}",
+      "@media (min-width:641px){.au-col.is-agent{height:auto}.au-col.is-agent .au-toolbar,.au-col.is-agent .au-presence,.au-col.is-agent .au-privacy,.au-col.is-agent .au-versions,.au-col.is-agent .au-loadbar,.au-col.is-agent .au-list,.au-col.is-agent .au-new,.au-col.is-agent .au-composer,.au-col.is-agent .au-abusebox,.au-col.is-agent .au-col-size{display:none!important}.au-col.is-agent .au-agent{position:static;order:1;flex:0 1 auto;min-height:0}.au-col.is-agent .au-foot{order:2}.au-col .au-agent-prompt{flex:0 0 auto;min-height:0;max-height:min(320px,40dvh)}}",
       // Stepped aside: a strip on the edge that brings it back.
       ".au-col.is-aside{transform:translateX(calc(100% - 36px));border-color:#12383b}",
       ".au-col .au-col-back{display:none;position:absolute;inset:0;z-index:2;align-items:center;justify-content:flex-start;width:100%;padding:0;border:0;background:#12383b;color:#fff;cursor:pointer}",
@@ -3915,9 +3962,12 @@
       ".au-abusebox strong{font-size:12px;color:#52625d}",
       ".au-abuse-line{margin:0;font-size:12px;color:#3a4a45}",
       ".au-abuse-mail{color:#0c585b;font-weight:700}",
-      ".au-foot{flex:0 0 auto;min-height:44px;border-top:1px solid #eef2f1;padding:0 10px max(0px,env(safe-area-inset-bottom));display:flex;justify-content:flex-end;align-items:center;background:#fafcfb}",
+      ".au-foot{flex:0 0 auto;min-height:44px;border-top:1px solid #eef2f1;padding:0 10px max(0px,env(safe-area-inset-bottom));display:flex;justify-content:flex-end;align-items:center;gap:12px;background:#fafcfb}",
       ".au-report{min-height:44px;padding:0 4px;display:inline-flex;align-items:center;color:#52625d;font-size:13px;font-weight:700;text-decoration:none}",
       ".au-report:hover{text-decoration:underline;color:#0f6b6f}",
+      ".au-own{margin-right:auto;min-height:44px;padding:0 4px;display:inline-flex;align-items:center;color:#0f6b6f;font-size:13px;font-weight:700;text-decoration:none;white-space:nowrap}",
+      ".au-own[hidden]{display:none}",
+      ".au-own:hover{text-decoration:underline}",
       ".au-agent{position:absolute;left:0;right:0;top:46px;bottom:0;display:none;flex-direction:column;gap:10px;padding:12px;background:#fff;z-index:2}",
       ".au-agent.is-open{display:flex}",
       ".au-agent-head{display:flex;align-items:center;justify-content:space-between;font-weight:800}",
