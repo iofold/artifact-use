@@ -89,6 +89,7 @@ import {
 import { UPSTREAM_SEGMENT, proxyUpstream } from "./upstream";
 import { recordPublicView } from "./views";
 import {
+  barHiddenByReader,
   frameGateBounce,
   framedNavigation,
   framedByShell,
@@ -647,6 +648,7 @@ async function serveVersion(
         version.id,
         env,
         await sharePathForMember(request, env, artifact),
+        { barHidden: barHiddenByReader(request, artifact) },
       );
     }
     return new Response(html, { headers });
@@ -1526,8 +1528,11 @@ export function injectWidget(
   versionId: string,
   env: Env,
   shareUrl: string | null = null,
+  options: { barHidden?: boolean } = {},
 ): string {
-  const script = widgetTags(widgetConfig(env, artifact, versionId, shareUrl));
+  const script = widgetTags(
+    widgetConfig(env, artifact, versionId, shareUrl, options),
+  );
   // Use a function replacement so `$` sequences in the minified widget (e.g. a
   // variable minified to `$`, giving `$&`) are NOT interpreted as String.replace
   // special patterns — which would otherwise corrupt the script.

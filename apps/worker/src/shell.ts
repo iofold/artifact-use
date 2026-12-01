@@ -23,6 +23,7 @@ import {
   escapeHtml,
   publicArtifactPath,
   publicArtifactUrl,
+  siteBaseUrl,
 } from "./util";
 
 export const CONTROLS_MODES: readonly ControlsMode[] = ["bar", "dock"];
@@ -66,6 +67,21 @@ export function framedByShell(request: Request, artifact: Artifact): boolean {
 // is the shell again. The cookie is scoped to the artifact's path and tells
 // the server to stop framing it for a while; the page then gets the dock.
 export const BARE_COOKIE = "au_bare";
+// The same cookie with this value is the reader's own choice ("Hide the bar"
+// in the bar's menu): no time limit that matters, and the dock it leaves on
+// the page offers "Show the bar" to undo it.
+export const BARE_BY_READER = "reader";
+
+// Did this reader hide the bar of an artifact that would otherwise have one?
+export function barHiddenByReader(
+  request: Request,
+  artifact: Artifact,
+): boolean {
+  return (
+    controlsMode(artifact) === "bar" &&
+    readCookie(request, BARE_COOKIE) === BARE_BY_READER
+  );
+}
 
 // Does this request get the shell instead of the artifact's own HTML?
 // Only a browser tab opening the page. The frame under the bar has to be able
@@ -102,12 +118,16 @@ export function widgetConfig(
   artifact: Artifact,
   versionId: string,
   shareUrl: string | null,
+  options: { barHidden?: boolean } = {},
 ): Record<string, unknown> {
   return {
     artifactKey: artifact.url_key,
     versionId,
     gateLevel: artifact.gate_level,
     basePath: publicArtifactPath(env, artifact.url_key),
+    // Where "Publish your own artifact" goes.
+    siteUrl: siteBaseUrl(env),
+    ...(options.barHidden ? { barHidden: true } : {}),
     // Members only: links onto the trusted origin, nothing else (the widget
     // may share a realm with the artifact).
     ...(shareUrl

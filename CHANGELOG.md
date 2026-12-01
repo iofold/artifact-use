@@ -45,6 +45,13 @@ Notable changes to Artifact Use are documented here.
     560 px (shorter when there are few) instead of the full height of the
     window; drag the bottom edge to resize, double-click it to reset. **Hand
     to your agent** opens as a card the height of its prompt.
+  - A reader can hide the bar: **Hide the bar** in its menu shows the page on
+    its own with the small dock, and **Show the bar** in the dock's menu
+    brings it back. The choice is kept per browser, per artifact. Nothing
+    changes for the publisher or for other readers.
+  - Readers see **Publish your own artifact**, a link to the site's front
+    page, in the panel's footer and in the menu. Members of the publishing
+    workspace do not.
   - Links stay the same. The tab's address and title follow the page inside
     the frame, including client-side routes, so reloading or copying the
     link lands where you were. Links that leave the artifact leave the frame.

@@ -106,6 +106,12 @@ An artifact has a `controls_mode`: `bar` (the default) or `dock`
   left side, and steps aside to a strip on the edge when it would cover an
   element the reader asked to locate or is re-anchoring a comment to. On a
   phone it is a sheet. Nothing of ours is drawn on the artifact.
+  A reader who would rather not have the bar picks **Hide the bar** in its
+  menu: the widget sets the `au_bare=reader` cookie for the artifact's path
+  (the cookie a frame-refusing page gets, with the reader's value and a
+  year's life) and reloads, the server serves the page itself, and the dock
+  it carries offers **Show the bar**, which removes the cookie. It is the
+  reader's setting only; the artifact's `controls` are untouched.
 - **dock**: the artifact is the whole tab and one floating control sits on
   it. It moves away from the page's own fixed controls, can be dragged to any
   corner and tucked to the edge. For full-screen apps and pages that must not
