@@ -22,6 +22,10 @@ Notable changes to Artifact Use are documented here.
 - Fixed: a `401` whose message was not one line of plain text (a database
   error quoting a statement) could not be written into `WWW-Authenticate` and
   came back as a `500`.
+- Dependencies: `cross-spawn`, `react-router`, `hono` and
+  `@hono/node-server` are updated past advisories published since the last
+  release, and `ws` (used only by the local dev server) is pinned to 8.23.1
+  through `overrides`. `npm audit --audit-level=high` passes again.
 - Deploy guide: the AuthKit settings are listed by name, and the Sign-up URL
   is to be left empty. The guide used to list `/signup` among the URLs to
   configure; set as the application's Sign-up URL, it makes AuthKit's sign-up
