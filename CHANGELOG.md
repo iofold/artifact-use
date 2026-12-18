@@ -12,6 +12,11 @@ Notable changes to Artifact Use are documented here.
   default keep their bar, through republishes too; the deploy guide has the
   statement that moves them. No migration: the worker names the mode when it
   creates an artifact, and the column's default stays `bar`.
+  - The floating control's comments panel opens beside the control, in its
+    corner, instead of always at the top right, where it covered a control
+    parked there. It is as tall as its contents (up to 560 px) instead of
+    78% of the window, resizable by its free edge, and the agent hand-off is
+    a compact card: the same as the panel under the bar.
 - Shorter tokens and prompts. A creator token is now `au_` and 32 random
   letters and digits (35 characters) instead of a signed copy of its own
   record (about 520). Only its hash is stored; verifying it is the one lookup

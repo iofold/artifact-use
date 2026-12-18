@@ -118,7 +118,14 @@ before `dock` became the default keep the bar they have.
 - **dock**: the artifact is the whole tab and one floating control sits on
   it. It moves away from the page's own fixed controls, can be dragged to any
   corner and tucked to the edge. Nothing is framed, so it suits every page,
-  full-screen apps and pages that must not run in a frame included.
+  full-screen apps and pages that must not run in a frame included. Its
+  comments panel opens beside it, in the same corner and clear of the dock:
+  above a dock at the bottom of the window, below one at the top. Like the
+  panel under the bar it is as tall as its contents, up to 560 px until the
+  reader drags its free edge (the top one above a bottom dock) to a height of
+  their own, and the agent hand-off shows alone at its own height. A reader
+  who drags the panel by its header puts it where they like for the session.
+  On a phone it is a sheet.
 
 One URL has two answers, told apart by `Sec-Fetch-Dest`. A top-level
 navigation (`document`) gets the shell. The frame under it (`iframe`), and
