@@ -91,8 +91,11 @@ write-only through the API.
 
 ## The bar, the dock and the frame
 
-An artifact has a `controls_mode`: `bar` (the default) or `dock`
-(`src/shell.ts`).
+An artifact has a `controls_mode`: `dock` or `bar` (`src/shell.ts`). A new
+artifact gets `dock`; `bar` is chosen per artifact, at publish, in the admin
+sheet or by API. The column's own default is still `bar` (migration 0024), so
+the worker names the mode when it creates an artifact, and artifacts published
+before `dock` became the default keep the bar they have.
 
 - **bar**: a browser tab that opens an artifact page gets a small document of
   ours, the shell: a bar (title, version, who can open it, Comments, Share,
@@ -114,8 +117,8 @@ An artifact has a `controls_mode`: `bar` (the default) or `dock`
   reader's setting only; the artifact's `controls` are untouched.
 - **dock**: the artifact is the whole tab and one floating control sits on
   it. It moves away from the page's own fixed controls, can be dragged to any
-  corner and tucked to the edge. For full-screen apps and pages that must not
-  run in a frame.
+  corner and tucked to the edge. Nothing is framed, so it suits every page,
+  full-screen apps and pages that must not run in a frame included.
 
 One URL has two answers, told apart by `Sec-Fetch-Dest`. A top-level
 navigation (`document`) gets the shell. The frame under it (`iframe`), and

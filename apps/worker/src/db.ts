@@ -9,6 +9,7 @@ import type {
   Env,
   GateLevel,
 } from "./types";
+import { DEFAULT_CONTROLS_MODE } from "./types";
 import type { ShareLink, ShareLinkKind } from "./links";
 import type { ViewKind, ViewSource } from "./views";
 import {
@@ -229,8 +230,8 @@ export async function upsertArtifact(
   const urlKey = artifactUrlKey(artifactSlug, id);
   await env.DB.prepare(
     `INSERT INTO artifacts
-      (id, org_id, slug, url_key, title, description, gate_level, created_by, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      (id, org_id, slug, url_key, title, description, gate_level, controls_mode, created_by, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
     .bind(
       id,
@@ -240,6 +241,8 @@ export async function upsertArtifact(
       title || artifactSlug,
       description,
       gateLevel || "email",
+      // Said here, not left to the column, whose default is the older one.
+      DEFAULT_CONTROLS_MODE,
       creator.sub,
       now,
       now,

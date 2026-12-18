@@ -40,9 +40,9 @@ const baseVersionProperty = {
 // Where the comment and share controls sit on the published page.
 const controlsProperty = {
   type: "string",
-  enum: ["bar", "dock"],
+  enum: ["dock", "bar"],
   description:
-    "Where the comment and share controls sit. bar (default): a slim bar above the page, which runs in a frame under it. dock: one floating control on the page itself; choose it for full-screen apps or pages that must not run in a frame. A republish without it keeps the current choice.",
+    "Where the comment and share controls sit. dock (default for a new artifact): one floating control on the page. bar: a slim bar above the page, which runs in a frame under it; only when the user asks for it, never for full-screen apps or pages that must not be framed. A republish without it keeps the current choice.",
 };
 
 // Shown to the workspace in version history instead of a diff.

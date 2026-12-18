@@ -1,8 +1,12 @@
 export type GateLevel = "public" | "email" | "verified_email" | "allowlist";
 export type FeedbackMode = "shared" | "private";
-// Where the comment and share controls sit: a bar above a framed page, or one
-// floating dock on the page itself (shell.ts).
+// Where the comment and share controls sit: one floating dock on the page
+// itself, or a bar above a framed page (shell.ts).
 export type ControlsMode = "bar" | "dock";
+// What a new artifact gets when its publisher does not say. The column's own
+// default is still 'bar' (migration 0024), which is what every artifact
+// published before this default carries; they keep it until someone changes it.
+export const DEFAULT_CONTROLS_MODE: ControlsMode = "dock";
 
 export interface Env {
   DB: D1Database;

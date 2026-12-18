@@ -39,6 +39,19 @@ export function sqliteD1(): { db: D1Database; raw: DatabaseSync } {
       };
       return statement;
     },
+    // D1 runs a batch as one transaction.
+    async batch(statements: { run(): Promise<unknown> }[]) {
+      raw.exec("BEGIN");
+      try {
+        const results: unknown[] = [];
+        for (const statement of statements) results.push(await statement.run());
+        raw.exec("COMMIT");
+        return results;
+      } catch (err) {
+        raw.exec("ROLLBACK");
+        throw err;
+      }
+    },
   };
   return { db: db as unknown as D1Database, raw };
 }

@@ -70,7 +70,8 @@ interface StartBody {
   title?: string;
   description?: string;
   gate_level?: GateLevel;
-  // "bar" (default) or "dock": where the comment and share controls sit.
+  // "dock" (a new artifact's default) or "bar": where the comment and share
+  // controls sit.
   controls?: unknown;
   entrypoint?: string;
   ttl_seconds?: number;

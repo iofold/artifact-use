@@ -4,6 +4,14 @@ Notable changes to Artifact Use are documented here.
 
 ## Unreleased
 
+- New artifacts get the floating control. An artifact's first publish now
+  defaults to `controls: "dock"`: the page is the whole tab with one floating
+  control on it. The bar above the page is chosen per artifact, with
+  `controls: "bar"` at publish, "Page controls" in the admin sheet, `PATCH`
+  or `artifact_manage set_access`. Artifacts published while `bar` was the
+  default keep their bar, through republishes too; the deploy guide has the
+  statement that moves them. No migration: the worker names the mode when it
+  creates an artifact, and the column's default stays `bar`.
 - Shorter tokens and prompts. A creator token is now `au_` and 32 random
   letters and digits (35 characters) instead of a signed copy of its own
   record (about 520). Only its hash is stored; verifying it is the one lookup

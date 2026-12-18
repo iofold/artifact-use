@@ -755,7 +755,7 @@ function ArtifactSheet({
       }),
     onSettled: invalidate,
   });
-  const controls = artifact.controls_mode === "dock" ? "dock" : "bar";
+  const controls = artifact.controls_mode === "bar" ? "bar" : "dock";
   const [preview, setPreview] = useState({
     title: artifact.title,
     description: artifact.description || "",
@@ -885,10 +885,8 @@ function ArtifactSheet({
                   disabled={controlsMutation.isPending}
                   onChange={(e) => controlsMutation.mutate(e.target.value)}
                 >
+                  <option value="dock">Floating control on the page</option>
                   <option value="bar">Bar above the page</option>
-                  <option value="dock">
-                    Dock on the page — for full-screen apps
-                  </option>
                 </select>
               </div>
             </div>
