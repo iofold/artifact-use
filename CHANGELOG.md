@@ -35,6 +35,8 @@ Notable changes to Artifact Use are documented here.
 - Fixed: a `401` whose message was not one line of plain text (a database
   error quoting a statement) could not be written into `WWW-Authenticate` and
   came back as a `500`.
+- Dependencies: `vite` 6.4.6 (an advisory on its development server) and
+  `semver` patch releases. `npm audit` is clean.
 - Dependencies: `cross-spawn`, `react-router`, `hono` and
   `@hono/node-server` are updated past advisories published since the last
   release, and `ws` (used only by the local dev server) is pinned to 8.23.1
