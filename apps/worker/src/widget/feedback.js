@@ -1898,13 +1898,14 @@
   var agentShareUrl = "";
   function setAgentOpen(on) {
     $("[data-agent-panel]").classList.toggle("is-open", !!on);
-    // Under the bar the card shrinks to the hand-off alone.
-    if (colEl) colEl.classList.toggle("is-agent", !!on);
+    // The card shrinks to the hand-off alone.
+    var box = sizeBox();
+    if (box) box.classList.toggle("is-agent", !!on);
     fitAgentPrompt();
   }
   function fitAgentPrompt() {
     var area = $("[data-agent-prompt]");
-    if (MODE === "host" && colEl && !mobileSheet()) autoSizeTextarea(area);
+    if (sizeBox() && !mobileSheet()) autoSizeTextarea(area);
     else if (area) area.style.height = "";
   }
   async function openAgent() {
@@ -2076,32 +2077,52 @@
   var colBack = null;
   var colSize = null;
   var colSide = "right";
-  // The reader's own height for the panel, when they have set one; otherwise
-  // it is as tall as its contents, up to the default in the stylesheet.
+  // What carries the panel's height: the card under the bar, or the dock's
+  // own panel. Both are as tall as their contents up to the default in the
+  // stylesheet, until the reader sets a height of their own.
+  function sizeBox() {
+    return colEl || (MODE === "dock" ? panel : null);
+  }
+  function sizable() {
+    return !!sizeBox() && !mobileSheet();
+  }
+  // The dock's panel hangs above a dock in a bottom corner, so there its free
+  // edge, and the handle, is the top one.
+  function sizedFromTop() {
+    return (
+      sizeBox() === panel &&
+      (panel.classList.contains("by-br") || panel.classList.contains("by-bl"))
+    );
+  }
   function setColHeight(h) {
-    if (!colEl) return;
+    var box = sizeBox();
+    if (!box) return;
     var px = Math.round(Number(h));
     if (!isFinite(px) || px <= 0) {
-      colEl.classList.remove("is-sized");
-      colEl.style.removeProperty("--au-col-h");
+      box.classList.remove("is-sized");
+      box.style.removeProperty("--au-col-h");
       return;
     }
-    var room = colEl.parentNode.getBoundingClientRect().height - 16;
+    var room = colEl
+      ? colEl.parentNode.getBoundingClientRect().height - 16
+      : innerHeight - 88;
     px = Math.max(220, Math.min(room > 220 ? room : 220, px));
-    colEl.style.setProperty("--au-col-h", px + "px");
-    colEl.classList.add("is-sized");
+    box.style.setProperty("--au-col-h", px + "px");
+    box.classList.add("is-sized");
   }
   function keepColHeight() {
+    var box = sizeBox();
     try {
-      if (colEl.classList.contains("is-sized"))
+      if (box.classList.contains("is-sized"))
         localStorage.setItem(
           "au_col_h",
-          String(parseInt(colEl.style.getPropertyValue("--au-col-h"), 10)),
+          String(parseInt(box.style.getPropertyValue("--au-col-h"), 10)),
         );
       else localStorage.removeItem("au_col_h");
     } catch (e) {}
   }
   function mountColSize() {
+    var box = sizeBox();
     colSize = el("div", "au-col-size");
     colSize.tabIndex = 0;
     colSize.setAttribute("role", "separator");
@@ -2109,12 +2130,17 @@
     colSize.setAttribute("aria-label", "Resize the comments panel");
     colSize.title = "Drag to resize. Double-click to reset.";
     colSize.addEventListener("pointerdown", function (e) {
-      if (!floating()) return;
-      var top = colEl.getBoundingClientRect().top;
-      var grab = colEl.getBoundingClientRect().bottom - e.clientY;
+      if (!sizable()) return;
+      var was = box.getBoundingClientRect();
+      var fromTop = sizedFromTop();
+      var grab = fromTop ? e.clientY - was.top : was.bottom - e.clientY;
       function onMove(ev) {
-        colEl.style.transition = "none";
-        setColHeight(ev.clientY + grab - top);
+        box.style.transition = "none";
+        setColHeight(
+          fromTop
+            ? was.bottom - (ev.clientY - grab)
+            : ev.clientY + grab - was.top,
+        );
       }
       function onUp() {
         document.documentElement.classList.remove("au-dragging");
@@ -2124,7 +2150,7 @@
         try {
           colSize.releasePointerCapture(e.pointerId);
         } catch (ex) {}
-        colEl.style.transition = "";
+        box.style.transition = "";
         keepColHeight();
       }
       e.preventDefault();
@@ -2143,13 +2169,12 @@
     colSize.addEventListener("keydown", function (e) {
       if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
       e.preventDefault();
-      setColHeight(
-        colEl.getBoundingClientRect().height +
-          (e.key === "ArrowDown" ? 40 : -40),
-      );
+      // The arrow moves the edge the handle is on.
+      var grows = (e.key === "ArrowDown") !== sizedFromTop();
+      setColHeight(box.getBoundingClientRect().height + (grows ? 40 : -40));
       keepColHeight();
     });
-    colEl.appendChild(colSize);
+    box.appendChild(colSize);
     try {
       setColHeight(parseInt(localStorage.getItem("au_col_h") || "", 10));
     } catch (e) {}
@@ -2730,12 +2755,22 @@
     panel.style.top = pos.y + "px";
     panel.style.right = "auto";
     panel.style.bottom = "auto";
+    anchorPanel();
   }
   function clearPanelPos() {
     panel.style.left = "";
     panel.style.top = "";
     panel.style.right = "";
     panel.style.bottom = "";
+    anchorPanel();
+  }
+  // The dock's panel opens beside the dock, in its corner, until the reader
+  // drags it somewhere of their own.
+  function anchorPanel() {
+    if (MODE !== "dock") return;
+    ["br", "bl", "tr", "tl"].forEach(function (at) {
+      panel.classList.toggle("by-" + at, !panel.style.left && at === dockAt);
+    });
   }
   function restorePanelPos() {
     if (mobileSheet()) {
@@ -2920,6 +2955,39 @@
       return String(x.id) === m[1];
     })[0];
     if (c) focusComment(c);
+  }
+
+  // The hand-off card's rules, for the box that carries the panel's height.
+  function agentCardCss(box) {
+    var on = box + ".is-agent";
+    var hidden = [
+      "toolbar",
+      "presence",
+      "privacy",
+      "versions",
+      "loadbar",
+      "list",
+      "new",
+      "composer",
+      "abusebox",
+      "col-size",
+    ]
+      .map(function (name) {
+        return on + " .au-" + name;
+      })
+      .join(",");
+    return (
+      on +
+      "{height:auto}" +
+      hidden +
+      "{display:none!important}" +
+      on +
+      " .au-agent{position:static;order:1;flex:0 1 auto;min-height:0}" +
+      on +
+      " .au-foot{order:2}" +
+      box +
+      " .au-agent-prompt{flex:0 0 auto;min-height:0;max-height:min(320px,40dvh)}"
+    );
   }
 
   // ---- top layer ----
@@ -3201,6 +3269,7 @@
     else hideTop(dock);
     if (showTab) showTop(tab);
     else hideTop(tab);
+    anchorPanel();
     closeMenu();
   }
   dock.addEventListener("pointerdown", function (e) {
@@ -3761,6 +3830,18 @@
     root.appendChild(tab);
     root.appendChild(menu);
     [dock, tab, panel, banner, menu].forEach(popover);
+    if (MODE === "dock") {
+      panel.classList.add("au-pop");
+      mountColSize();
+      // A panel the reader moved grows downward: keep all of it on screen.
+      if (typeof ResizeObserver === "function")
+        new ResizeObserver(function () {
+          if (!panel.style.left || mobileSheet()) return;
+          var r = panel.getBoundingClientRect();
+          var pos = clampPanelPos(r.left, r.top);
+          if (pos.x !== r.left || pos.y !== r.top) applyPanelPos(pos);
+        }).observe(panel);
+    }
     placeDock();
     keepHostLast(promoteAll);
     // Twice: once early, once after late-mounting app chrome has settled.
@@ -3827,13 +3908,21 @@
       ".au-col .au-panel{position:relative;inset:auto;display:flex;flex:1 1 auto;width:100%;height:auto;min-height:0;max-height:none;border:0;border-radius:0;box-shadow:none;z-index:auto}",
       ".au-col .au-list{min-height:0}",
       // The bottom edge is the handle.
-      ".au-col .au-col-size{flex:0 0 11px;display:flex;align-items:center;justify-content:center;border-top:1px solid #eef2f1;background:#fafcfb;cursor:ns-resize;touch-action:none}",
-      '.au-col .au-col-size:before{content:"";width:36px;height:3px;border-radius:2px;background:#c2cfcb}',
-      ".au-col .au-col-size:hover:before,.au-col .au-col-size:focus-visible:before{background:#5f7a74}",
-      ".au-col .au-col-size:focus-visible{outline:2px solid #0c585b;outline-offset:-2px}",
+      ".au-col-size{flex:0 0 11px;display:flex;align-items:center;justify-content:center;border-top:1px solid #eef2f1;background:#fafcfb;cursor:ns-resize;touch-action:none}",
+      '.au-col-size:before{content:"";width:36px;height:3px;border-radius:2px;background:#c2cfcb}',
+      ".au-col-size:hover:before,.au-col-size:focus-visible:before{background:#5f7a74}",
+      ".au-col-size:focus-visible{outline:2px solid #0c585b;outline-offset:-2px}",
       ".au-col.is-aside .au-col-size{visibility:hidden}",
-      // The hand-off is a few lines: the card shows only that, at its own height.
-      "@media (min-width:641px){.au-col.is-agent{height:auto}.au-col.is-agent .au-toolbar,.au-col.is-agent .au-presence,.au-col.is-agent .au-privacy,.au-col.is-agent .au-versions,.au-col.is-agent .au-loadbar,.au-col.is-agent .au-list,.au-col.is-agent .au-new,.au-col.is-agent .au-composer,.au-col.is-agent .au-abusebox,.au-col.is-agent .au-col-size{display:none!important}.au-col.is-agent .au-agent{position:static;order:1;flex:0 1 auto;min-height:0}.au-col.is-agent .au-foot{order:2}.au-col .au-agent-prompt{flex:0 0 auto;min-height:0;max-height:min(320px,40dvh)}}",
+      // The dock's panel (.au-pop): beside the dock, in its corner, and as
+      // tall as what is in it, up to the same default as under the bar. Above
+      // a dock in a bottom corner it grows upward and its handle is on top.
+      "@media (min-width:641px){.au-panel.au-pop{height:auto;max-height:min(560px,calc(100dvh - 88px))}.au-pop.is-sized{height:var(--au-col-h);max-height:calc(100dvh - 88px)}.au-pop .au-list{min-height:0}.au-pop.by-br{top:auto;bottom:70px;right:18px;left:auto}.au-pop.by-bl{top:auto;bottom:70px;left:18px;right:auto}.au-pop.by-tr{top:70px;right:18px;left:auto}.au-pop.by-tl{top:70px;left:18px;right:auto}.au-pop.by-br .au-col-size,.au-pop.by-bl .au-col-size{order:-1;border-top:0;border-bottom:1px solid #eef2f1}}",
+      // The hand-off is a few lines: the card shows only that, at its own
+      // height. The same for the card under the bar and the dock's panel.
+      "@media (min-width:641px){" +
+        agentCardCss(".au-col") +
+        agentCardCss(".au-pop") +
+        "}",
       // Stepped aside: a strip on the edge that brings it back.
       ".au-col.is-aside{transform:translateX(calc(100% - 36px));border-color:#12383b}",
       ".au-col .au-col-back{display:none;position:absolute;inset:0;z-index:2;align-items:center;justify-content:flex-start;width:100%;padding:0;border:0;background:#12383b;color:#fff;cursor:pointer}",
@@ -4062,7 +4151,7 @@
         // The bar keeps the title, Comments and the menu; the rest moves in.
         ".au-bar{gap:8px;padding:0 8px 0 10px}.au-bar .au-controls{gap:8px}.au-bar .au-cbtn{height:36px}.au-bar .au-cbtn-comments{min-width:44px;justify-content:center}.au-bar .au-cbtn.is-icon{width:44px}.au-bar .au-cbtn-comments .au-cbtn-label,.au-bar .au-cbtn-share,.au-bar .au-cbtn-agent{display:none}.au-menu-item{min-height:44px}.au-menu-item.is-narrow{display:flex}" +
         // The comments column becomes a sheet over the page.
-        ".au-col.is-open{position:fixed;left:0;right:0!important;top:auto;bottom:0;z-index:20;width:auto;height:82dvh;max-height:none;border:0;border-radius:16px 16px 0 0;box-shadow:0 -12px 40px rgba(8,30,32,.25);overflow:hidden;transform:none}.au-col .au-panel{height:100%;max-height:none}.au-col .au-col-back,.au-col .au-col-size{display:none!important}}",
+        ".au-col.is-open{position:fixed;left:0;right:0!important;top:auto;bottom:0;z-index:20;width:auto;height:82dvh;max-height:none;border:0;border-radius:16px 16px 0 0;box-shadow:0 -12px 40px rgba(8,30,32,.25);overflow:hidden;transform:none}.au-col .au-panel{height:100%;max-height:none}.au-col .au-col-back,.au-col-size{display:none!important}}",
       // The bar sheds detail before it sheds controls.
       "@media (max-width:1040px){.au-bar-chip{display:none}}",
       "@media (max-width:860px){.au-bar-meta{display:none}.au-bar .au-cbtn-agent .au-cbtn-label{display:none}.au-bar .au-cbtn-agent{width:30px;padding:0;justify-content:center}}",

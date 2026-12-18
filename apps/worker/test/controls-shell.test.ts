@@ -751,14 +751,11 @@ test("comments float over the page instead of narrowing it", async () => {
   );
   assert.doesNotMatch(source, /\.au-col\{[^}]*bottom:8px/);
   assert.match(source, /\.au-col\.is-sized\{height:var\(--au-col-h\)/);
-  assert.match(
-    source,
-    /\.au-col\.is-agent \.au-list,[^{]*\{display:none!important\}/,
-  );
-  assert.match(
-    source,
-    /\.au-col \.au-col-size,?[^{]*\{display:none!important\}/,
-  );
+  // The hand-off card's rules are built once and used for both boxes.
+  assert.match(source, /agentCardCss\("\.au-col"\)/);
+  assert.match(source, /"list",/);
+  assert.match(source, /"\{display:none!important\}"/);
+  assert.match(source, /\.au-col-back,\.au-col-size\{display:none!important\}/);
   // It steps aside for what the reader asked to see, and only then.
   assert.match(source, /else if \(type === "located"\) onLocated\(d\);/);
   assert.match(
@@ -767,6 +764,34 @@ test("comments float over the page instead of narrowing it", async () => {
   );
   const shell = await readFile("apps/worker/src/shell.ts", "utf8");
   assert.match(shell, /#au-stage\{[^}]*position:relative/);
+});
+
+test("the dock's panel opens beside the dock and is only as tall as its contents", async () => {
+  const source = await readFile("apps/worker/src/widget/feedback.js", "utf8");
+  // Not a fixed share of the window any more: its contents, up to the same
+  // default as under the bar, and the reader's own height when they set one.
+  assert.match(source, /panel\.classList\.add\("au-pop"\)/);
+  assert.match(
+    source,
+    /\.au-panel\.au-pop\{height:auto;max-height:min\(560px,calc\(100dvh - 88px\)\)\}/,
+  );
+  assert.match(source, /\.au-pop\.is-sized\{height:var\(--au-col-h\)/);
+  assert.match(source, /agentCardCss\("\.au-pop"\)/);
+  // In the dock's corner, clear of the dock: above it at the bottom of the
+  // window (growing upward, handle on top), below it at the top.
+  assert.match(source, /\.au-pop\.by-br\{top:auto;bottom:70px;right:18px/);
+  assert.match(source, /\.au-pop\.by-tl\{top:70px;left:18px/);
+  assert.match(
+    source,
+    /\.au-pop\.by-br \.au-col-size,\.au-pop\.by-bl \.au-col-size\{order:-1/,
+  );
+  // Where the reader dragged it wins over the corner.
+  assert.match(
+    source,
+    /panel\.classList\.toggle\("by-" \+ at, !panel\.style\.left && at === dockAt\)/,
+  );
+  // The phone sheet is untouched: these rules are for wider windows only.
+  assert.match(source, /@media \(min-width:641px\)\{\.au-panel\.au-pop\{/);
 });
 
 test("a reader can hide the bar, and gets a way to bring it back", async () => {
