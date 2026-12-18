@@ -1,6 +1,10 @@
 // Bar or dock. A browser tab opening a bar-mode page gets the shell (a bar and
 // a frame); the frame, agents and scripts get the page itself from the same
 // URL. A dock-mode artifact is never framed. See src/shell.ts.
+//
+// A new artifact gets the dock. The fixture's rows are written straight into
+// the table and so carry the column's older default, the bar, like every
+// artifact published before the default changed.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -127,7 +131,7 @@ test("agents, curl and fetch() get the page, never the shell", async () => {
 test("an artifact set to dock is never framed", async () => {
   const f = shared();
   const a = f.artifact("art_dock", "org_other", "public");
-  assert.equal(controlsMode(a), "bar", "bar is the default");
+  assert.equal(controlsMode(a), "bar", "a row from before the dock default");
   dock(f, a);
   const top = await f.request(`/go/${a.url_key}/`, { headers: tab });
   assert.equal(top.headers.get("X-Artifact-Shell"), null);
@@ -137,8 +141,68 @@ test("an artifact set to dock is never framed", async () => {
   assert.doesNotMatch(page, /id="au-frame"/);
   assert.equal(config(page).mode, undefined);
   assert.equal(controlsMode({ controls_mode: "dock" }), "dock");
-  assert.equal(controlsMode({ controls_mode: "anything else" }), "bar");
-  assert.equal(controlsMode({}), "bar");
+  assert.equal(controlsMode({ controls_mode: "bar" }), "bar");
+  assert.equal(controlsMode({ controls_mode: "anything else" }), "dock");
+  assert.equal(controlsMode({}), "dock");
+});
+
+test("a new artifact gets the dock; the bar is asked for by name", async () => {
+  const f = shared();
+  const token = await f.creator();
+  const publish = async (body: Record<string, unknown>) => {
+    const res = await f.request("/api/v1/publish/html", {
+      method: "POST",
+      headers: { ...bearer(token), "Content-Type": "application/json" },
+      body: JSON.stringify({
+        html: "<!doctype html><title>t</title><h1>FRESH_PAGE</h1>",
+        gate_level: "public",
+        ...body,
+      }),
+    });
+    const text = await res.text();
+    assert.equal(res.status, 200, `publish answered ${res.status}: ${text}`);
+    return (
+      JSON.parse(text) as {
+        artifact: { url_key: string; controls_mode: string };
+      }
+    ).artifact;
+  };
+  const mode = (key: string) =>
+    (
+      f.raw
+        .prepare("SELECT controls_mode FROM artifacts WHERE url_key = ?")
+        .get(key) as { controls_mode: string }
+    ).controls_mode;
+
+  // Nothing said: the page is the whole tab, with the dock on it.
+  const plain = await publish({ artifact: "fresh-report" });
+  assert.equal(plain.controls_mode, "dock", "and the publish reply says so");
+  assert.equal(mode(plain.url_key), "dock");
+  const top = await f.request(`/go/${plain.url_key}/`, { headers: tab });
+  assert.equal(top.status, 200);
+  assert.equal(top.headers.get("X-Artifact-Shell"), null);
+  const page = await top.text();
+  assert.match(page, /FRESH_PAGE/);
+  assert.doesNotMatch(page, /id="au-frame"/);
+  assert.equal(config(page).mode, undefined, "the widget draws its dock");
+  assert.equal(config(page).barHidden, undefined);
+
+  // The bar, for the artifacts that should have it.
+  const barred = await publish({ artifact: "fresh-brief", controls: "bar" });
+  assert.equal(mode(barred.url_key), "bar");
+  const shell = await f.request(`/go/${barred.url_key}/`, { headers: tab });
+  assert.equal(shell.headers.get("X-Artifact-Shell") !== null, true);
+  assert.match(await shell.text(), /<iframe id="au-frame"/);
+  // A republish that does not name it keeps the bar.
+  await publish({ artifact: barred.url_key });
+  assert.equal(mode(barred.url_key), "bar");
+
+  // An artifact from before the default keeps the bar it was published with,
+  // through a republish too.
+  const old = f.artifact("art_older", "org_victim", "public");
+  assert.equal(mode(old.url_key), "bar");
+  await publish({ artifact: old.url_key });
+  assert.equal(mode(old.url_key), "bar");
 });
 
 test("no shell where the page under it could not run", async () => {
@@ -478,7 +542,11 @@ test("controls are set on PATCH, at publish time and from the admin", async () =
       headers: { ...bearer(token), "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-  assert.equal(mode(), "bar", "the migration's default");
+  assert.equal(
+    mode(),
+    "bar",
+    "the column's default, for rows written directly",
+  );
 
   const toDock = await patch({ controls: "dock" });
   assert.equal(toDock.status, 200);

@@ -11,6 +11,7 @@
 // An artifact set to `dock` is never framed: it is served as it was before
 // the bar existed, with one floating control drawn on the page.
 import type { Artifact, ArtifactVersion, ControlsMode, Env } from "./types";
+import { DEFAULT_CONTROLS_MODE } from "./types";
 import { abuseMailto } from "./abuse";
 import { readCookie } from "./auth";
 import { isTrustedOrigin, sharedOriginArtifacts } from "./origins";
@@ -26,12 +27,15 @@ import {
   siteBaseUrl,
 } from "./util";
 
-export const CONTROLS_MODES: readonly ControlsMode[] = ["bar", "dock"];
+export const CONTROLS_MODES: readonly ControlsMode[] = ["dock", "bar"];
 
+// The dock unless the artifact was set to the bar.
 export function controlsMode(
   artifact: Pick<Artifact, "controls_mode">,
 ): ControlsMode {
-  return artifact.controls_mode === "dock" ? "dock" : "bar";
+  return isControlsMode(artifact.controls_mode)
+    ? artifact.controls_mode
+    : DEFAULT_CONTROLS_MODE;
 }
 
 export function isControlsMode(value: unknown): value is ControlsMode {

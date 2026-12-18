@@ -90,9 +90,9 @@ const SCHEMAS = {
       },
       controls: {
         type: "string",
-        enum: ["bar", "dock"],
+        enum: ["dock", "bar"],
         description:
-          "bar (default): a slim bar above the page, which runs in a frame. dock: one floating control on the page itself, for full-screen apps.",
+          "dock (default for a new artifact): one floating control on the page itself. bar: a slim bar above the page, which runs in a frame.",
       },
     },
   },
@@ -187,7 +187,7 @@ const SUMMARIES: Record<string, string> = {
     "Publish a local folder; --dry-run prints the manifest without uploading.",
   list: "List the workspace's artifacts.",
   stats: "View counts and gate statistics for an artifact.",
-  gate: "Change who can open an artifact (gate level and allowlist), whether viewers see each other's feedback, and whether its controls are a bar or a dock.",
+  gate: "Change who can open an artifact (gate level and allowlist), whether viewers see each other's feedback, and whether its controls are a dock or a bar.",
   preview: "Set the public title and link-preview description.",
   share:
     "Create a share link: for one recipient, behind a passcode, or open to anyone with the URL.",

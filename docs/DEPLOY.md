@@ -331,17 +331,23 @@ clients can pass a WorkOS bearer token in the `Authorization` header.
 ## The bar above artifact pages
 
 Apply migration `0024_controls_mode.sql` before deploying a version that has
-it: it adds `artifacts.controls_mode` (`bar` by default), and the worker
-reads the column on every page view.
+it: it adds `artifacts.controls_mode`, and the worker reads the column on
+every page view.
 
-After the deploy, a browser tab opening an artifact gets a bar and a frame
-instead of the page with floating buttons; the URL does not change. The bar
-needs artifact HTML to be live, so it applies with `ARTIFACT_HOST_SUFFIX` or
-`ARTIFACT_SHARED_ORIGIN = "true"` and not when neither is set. There is no
-deployment-wide switch: an artifact that should keep the whole tab is set to
-`dock` (admin sheet, API, or `artifact_manage set_access`). To put one back
-quickly from the database: `UPDATE artifacts SET controls_mode = 'dock' WHERE
-url_key = '<key>'`.
+An artifact set to `bar` opens in a browser tab as a bar and a frame; one set
+to `dock` is the whole tab with a floating control on it. The URL is the same
+either way. The bar needs artifact HTML to be live, so it applies with
+`ARTIFACT_HOST_SUFFIX` or `ARTIFACT_SHARED_ORIGIN = "true"` and not when
+neither is set.
+
+New artifacts get `dock`. The column's default is `bar`, and for a while that
+was also what a new artifact got, so a deployment that ran those versions has
+artifacts carrying `bar` that nobody chose. They keep it. There is no
+deployment-wide switch: set one artifact in the admin sheet, by API or with
+`artifact_manage set_access`, or from the database with `UPDATE artifacts SET
+controls_mode = 'dock' WHERE url_key = '<key>'`. Leaving off the `WHERE`
+moves every artifact to the dock, including any that were given the bar on
+purpose.
 
 ## Artifact browser isolation
 
